@@ -1,0 +1,37 @@
+// Prisma schema — PostgreSQL
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Todo {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String
+  description String
+  status      String   @default("active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("todos")
+}
+
+/// Application logs, written by the winston Prisma transport.
+/// Replaces the capped `logs` collection the winston-mongodb transport used.
+model Log {
+  id        String   @id @default(uuid()) @db.Uuid
+  level     String
+  message   String
+  meta      Json?
+  timestamp DateTime @default(now())
+
+  @@index([level])
+  @@index([timestamp])
+  @@map("logs")
+}

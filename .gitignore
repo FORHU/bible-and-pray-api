@@ -1,0 +1,27 @@
+node_modules/
+dist/
+dist-test/
+
+# env
+.env
+.env.*
+!.env.example
+
+# Local PostgreSQL exports or bind-mounted data
+postgres-data/
+postgres-backups/
+*.dump
+*.backup
+*.sql.gz
+
+# logs
+*.log
+
+# editor / os
+.DS_Store
+.idea/
+
+# local agent tooling
+.agents/
+.claude/
+skills-lock.json

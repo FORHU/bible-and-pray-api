@@ -1,39 +1,62 @@
-import { ObjectId } from "mongodb";
-import { MOrganization, TTodo, TTodoUpdateOptions } from "../models/todo.model";
-import { getDB } from "../utils/mongo";
+import { Prisma } from "@prisma/client";
+import { InvalidTodoIdError, isTodoId, TodoNotFoundError, TTodoCreateOptions, TTodoUpdateOptions } from "../models/todo.model";
+import { getPrisma } from "../utils/prisma";
+
+const isNotFound = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025";
 
 export default class TodoRepo {
-  static collection() {
-    return getDB().collection("organizations");
+  static table() {
+    return getPrisma().todo;
   }
 
-  static async createTask(organization: TTodo) {
-    return this.collection().insertOne(new MOrganization(organization));
+  static async createTask(todo: TTodoCreateOptions) {
+    return this.table().create({
+      data: {
+        title: todo.title,
+        description: todo.description,
+        ...(todo.status ? { status: todo.status } : {}),
+      },
+    });
   }
 
-  static async update(organization: TTodoUpdateOptions) {
-    try {
-      organization._id = new ObjectId(organization._id);
-    } catch (error) {
-      return Promise.reject("Invalid organization id.");
+  static async findById(id: string) {
+    if (!isTodoId(id)) {
+      throw new InvalidTodoIdError();
     }
-    const { title, description } = organization;
-    const updatedAt = new Date();
-    return this.collection().updateOne({ _id: organization._id }, { $set: { title, description, updatedAt } });
+    return this.table().findUnique({ where: { id } });
   }
 
-  static async delete(_id: string | ObjectId) {
-    try {
-      _id = new ObjectId(_id);
-    } catch (error) {
-      return Promise.reject("Invalid organization id.");
+  static async update(todo: TTodoUpdateOptions) {
+    if (!isTodoId(todo.id)) {
+      throw new InvalidTodoIdError();
     }
 
     try {
-      await this.collection().deleteOne({ _id: new ObjectId(_id) });
-      return Promise.resolve("Successfully deleted organization.");
+      return await this.table().update({
+        where: { id: todo.id },
+        data: {
+          title: todo.title,
+          description: todo.description,
+          ...(todo.status ? { status: todo.status } : {}),
+        },
+      });
     } catch (error) {
-      return Promise.reject("Server internal error.");
+      if (isNotFound(error)) throw new TodoNotFoundError();
+      throw error;
+    }
+  }
+
+  static async delete(id: string) {
+    if (!isTodoId(id)) {
+      throw new InvalidTodoIdError();
+    }
+
+    try {
+      await this.table().delete({ where: { id } });
+      return "Successfully deleted todo.";
+    } catch (error) {
+      if (isNotFound(error)) throw new TodoNotFoundError();
+      throw error;
     }
   }
 }

@@ -2,10 +2,8 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
-import { connectToMongo } from "./utils/mongo";
 import router from "./routes";
 import { isDev } from "./config";
-import setup from "./setup";
 import cors from "cors";
 import { createServer } from "http";
 import { Server } from "socket.io";
@@ -51,15 +49,5 @@ export const io = new Server(server, {
 import events from "./events";
 
 events(io);
-
-// Connect to MongoDB
-connectToMongo()
-  .then(() => {
-    // Run setup
-    setup();
-  })
-  .catch((err) => {
-    console.log(err);
-  });
 
 export default server;

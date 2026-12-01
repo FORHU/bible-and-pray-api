@@ -1,9 +1,7 @@
 import * as dotenv from "dotenv";
 dotenv.config();
 
-export const MONGO_URI = (process.env.MONGO_URI || "mongodb://localhost:27017") as string;
-export const MONGO_DB = (process.env.MONGO_DB || "default") as string;
-export const MONGO_DB_DEV = (process.env.MONGO_DB_DEV || `${process.env.MONGO_DB}-dev`) as string;
+export const DATABASE_URL = (process.env.DATABASE_URL || "postgresql://postgres:postgres@localhost:5432/bible_and_pray?schema=public") as string;
 export const PORT = Number(process.env.PORT || 3001);
 export const SECRET_KEY = process.env.SECRET_KEY as string;
 export const isDev = process.env.NODE_ENV !== "production";
