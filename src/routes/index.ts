@@ -1,4 +1,5 @@
 import express from "express";
+import authRouter from "./auth.route";
 import todoRouter from "./todo.route";
 import { createBibleRouter } from "./bible.route";
 import bibleDocs from "./bible-docs.route";
@@ -11,6 +12,7 @@ router.get("/v1", (_, res) => {
   });
 });
 
+router.use("/v1/auth", authRouter);
 router.use("/v1/todos", todoRouter);
 router.use("/v1/bible", createBibleRouter());
 router.use(bibleDocs);
