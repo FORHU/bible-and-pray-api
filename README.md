@@ -183,6 +183,28 @@ provide the same PostgreSQL setup; the volume is deliberately not shared or remo
 
 `:id` is a UUID.
 
+### Scripture reads for the mobile app
+
+Apply `yarn prisma:deploy` to the configured PostgreSQL database before starting the API.
+Open `/api/docs` for interactive Swagger documentation or `/api/openapi.json` for the OpenAPI contract.
+The public scripture endpoints are:
+
+| GET path | Result |
+| --- | --- |
+| `/api/v1/bible/versions` | Supported translations and attribution |
+| `/api/v1/bible/en-asv/books` | Book IDs, reading order, and chapter counts |
+| `/api/v1/bible/en-asv/books/psalms/chapters/23` | Psalm 23 with ordered verses |
+| `/api/v1/bible/en-asv/books/psalms/chapters/23/verses/1` | Psalm 23:1 |
+
+The initial translation is the public-domain American Standard Version (1901).
+The catalog ships with the app. Passage requests first read `bible_chapters`.
+On the first read of a chapter, the service fetches the entire chapter from the
+pinned `wldeh/bible-api` dataset on jsDelivr, validates it, and commits one row
+to PostgreSQL before responding. Every verse in that chapter then works from
+the database, including after a restart or during a provider outage. A new
+dataset revision uses a separate cache key. When updating the revision in
+`src/models/bible.model.ts`, verify the book catalog against the same revision.
+
 ## Testing
 
 Tests use Mocha, Chai and Supertest:

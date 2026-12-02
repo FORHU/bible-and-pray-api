@@ -8,7 +8,7 @@
     "lint": "eslint src/**/*.ts --fix",
     "test": "mocha --require ts-node/register \"test/**/*.spec.ts\"",
     "build": "prisma generate && tsc",
-    "start": "node ./dist/src/server.js",
+    "start": "node ./dist/server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
@@ -32,6 +32,7 @@
     "nodemailer": "^6.9.6",
     "redis": "^4.6.10",
     "socket.io": "^4.7.2",
+    "swagger-ui-dist": "5",
     "typescript": "^5.2.2",
     "winston": "^3.11.0",
     "winston-transport": "^4.7.0"
