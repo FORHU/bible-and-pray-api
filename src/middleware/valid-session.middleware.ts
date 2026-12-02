@@ -1,3 +1,5 @@
+import "../utils/node-buffer-compat";
+
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { SECRET_KEY } from "../config";
