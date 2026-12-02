@@ -183,27 +183,52 @@ provide the same PostgreSQL setup; the volume is deliberately not shared or remo
 
 `:id` is a UUID.
 
-### Scripture reads for the mobile app
+## API Documentation (Swagger)
 
-Apply `yarn prisma:deploy` to the configured PostgreSQL database before starting the API.
-Open `/api/docs` for interactive Swagger documentation or `/api/openapi.json` for the OpenAPI contract.
-The public scripture endpoints are:
+Swagger (OpenAPI) is a machine-readable description of every endpoint — its request body,
+response shapes and status codes — rendered as interactive, always-up-to-date documentation. It's
+generated directly from JSDoc comments on the route files (`src/routes/*.ts`), so it can't drift
+out of sync with hand-maintained docs the way a separate document can.
 
-| GET path | Result |
-| --- | --- |
-| `/api/v1/bible/versions` | Supported translations and attribution |
-| `/api/v1/bible/en-asv/books` | Book IDs, reading order, and chapter counts |
-| `/api/v1/bible/en-asv/books/psalms/chapters/23` | Psalm 23 with ordered verses |
-| `/api/v1/bible/en-asv/books/psalms/chapters/23/verses/1` | Psalm 23:1 |
+1. Install dependencies (also runs `prisma generate` via `postinstall`):
 
-The initial translation is the public-domain American Standard Version (1901).
-The catalog ships with the app. Passage requests first read `bible_chapters`.
-On the first read of a chapter, the service fetches the entire chapter from the
-pinned `wldeh/bible-api` dataset on jsDelivr, validates it, and commits one row
-to PostgreSQL before responding. Every verse in that chapter then works from
-the database, including after a restart or during a provider outage. A new
-dataset revision uses a separate cache key. When updating the revision in
-`src/models/bible.model.ts`, verify the book catalog against the same revision.
+   ```bash
+   yarn install
+   ```
+
+2. Start the API locally (see "Running the Project" above for full setup, including Postgres):
+
+   ```bash
+   yarn build
+   yarn start
+   # or, for development:
+   yarn dev
+   ```
+
+3. Open the interactive UI:
+
+   ```
+   http://localhost:3001/api/docs
+   ```
+
+4. Or fetch the raw OpenAPI JSON spec (e.g. to import into Postman/Insomnia):
+
+   ```
+   http://localhost:3001/api/docs.json
+   ```
+
+### Trying endpoints from the UI
+
+Swagger UI lets you send real requests to your locally running server, no separate HTTP client
+needed:
+
+1. Expand an endpoint and click **"Try it out"**.
+2. Fill in the request body / path parameters and click **"Execute"**.
+3. The actual response (status code and body) from your local server is shown below.
+
+For `GET /v1/auth/me`, which requires a bearer token: sign up or log in via their own "Try it
+out" first to get an `accessToken`, then click the **"Authorize"** button (top right) and paste
+it in as `Bearer <accessToken>` before trying `/me`.
 
 ## Testing
 

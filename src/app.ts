@@ -2,7 +2,9 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
+import swaggerUi from "swagger-ui-express";
 import router from "./routes";
+import swaggerSpec from "./docs/swagger";
 import { isDev } from "./config";
 import cors from "cors";
 import { createServer } from "http";
@@ -32,6 +34,12 @@ if (!isDev) app.use(limiter);
 // Set up security headers
 app.use(helmet());
 app.disable("x-powered-by");
+
+// API docs
+// swagger-ui-express's types don't line up with this project's @types/express version; the
+// handlers themselves are fine, so the mismatch is cast away rather than worked around.
+app.use("/api/docs", swaggerUi.serve as unknown as express.RequestHandler, swaggerUi.setup(swaggerSpec) as unknown as express.RequestHandler);
+app.get("/api/docs.json", (_, res) => res.json(swaggerSpec));
 
 // Use router for routing
 app.use("/api", router);
