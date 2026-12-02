@@ -183,6 +183,53 @@ provide the same PostgreSQL setup; the volume is deliberately not shared or remo
 
 `:id` is a UUID.
 
+## API Documentation (Swagger)
+
+Swagger (OpenAPI) is a machine-readable description of every endpoint — its request body,
+response shapes and status codes — rendered as interactive, always-up-to-date documentation. It's
+generated directly from JSDoc comments on the route files (`src/routes/*.ts`), so it can't drift
+out of sync with hand-maintained docs the way a separate document can.
+
+1. Install dependencies (also runs `prisma generate` via `postinstall`):
+
+   ```bash
+   yarn install
+   ```
+
+2. Start the API locally (see "Running the Project" above for full setup, including Postgres):
+
+   ```bash
+   yarn build
+   yarn start
+   # or, for development:
+   yarn dev
+   ```
+
+3. Open the interactive UI:
+
+   ```
+   http://localhost:3001/api/docs
+   ```
+
+4. Or fetch the raw OpenAPI JSON spec (e.g. to import into Postman/Insomnia):
+
+   ```
+   http://localhost:3001/api/docs.json
+   ```
+
+### Trying endpoints from the UI
+
+Swagger UI lets you send real requests to your locally running server, no separate HTTP client
+needed:
+
+1. Expand an endpoint and click **"Try it out"**.
+2. Fill in the request body / path parameters and click **"Execute"**.
+3. The actual response (status code and body) from your local server is shown below.
+
+For `GET /v1/auth/me`, which requires a bearer token: sign up or log in via their own "Try it
+out" first to get an `accessToken`, then click the **"Authorize"** button (top right) and paste
+it in as `Bearer <accessToken>` before trying `/me`.
+
 ## Testing
 
 Tests use Mocha, Chai and Supertest:

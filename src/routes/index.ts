@@ -4,6 +4,22 @@ import todoRouter from "./todo.route";
 
 const router = express.Router();
 
+/**
+ * @openapi
+ * /v1:
+ *   get:
+ *     tags: [Health]
+ *     summary: API welcome/health check
+ *     responses:
+ *       200:
+ *         description: The API is up.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message: { type: string, example: "Welcome to my API" }
+ */
 router.get("/v1", (_, res) => {
   res.json({
     message: "Welcome to my API",
