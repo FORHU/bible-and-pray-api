@@ -4,7 +4,7 @@ import { describe, it } from "mocha";
 import request from "supertest";
 import AuthCtrl from "../src/controllers/auth.controller";
 import { InvalidCredentialsError, InvalidRefreshTokenError } from "../src/models/auth.model";
-import { EmailAlreadyRegisteredError } from "../src/models/user.model";
+import { EmailAlreadyRegisteredError, UserNotFoundError } from "../src/models/user.model";
 import AuthSvc from "../src/services/auth.service";
 import UserSvc from "../src/services/user.service";
 
@@ -13,6 +13,10 @@ const validUser = {
   email: "jane@example.com",
   passwordHash: "hashed",
   displayName: "Jane",
+  city: null,
+  country: null,
+  churchId: null,
+  church: null,
   createdAt: new Date(),
   updatedAt: new Date(),
 };
@@ -30,6 +34,10 @@ const createApp = () => {
     req.user = { sub: validUser.id };
     next();
   }, AuthCtrl.me);
+  app.patch("/auth/me", (req: any, _res, next) => {
+    req.user = { sub: validUser.id };
+    next();
+  }, AuthCtrl.updateMe);
   return app;
 };
 
@@ -207,6 +215,55 @@ describe("Auth controller", () => {
         expect(response.status).to.equal(404);
       } finally {
         UserSvc.findById = originalFindById;
+      }
+    });
+  });
+
+  describe("updateMe", () => {
+    it("updates the profile and returns it without the password hash", async () => {
+      const originalUpdateProfile = UserSvc.updateProfile;
+      let received: unknown;
+      UserSvc.updateProfile = (async (_id: string, input: unknown) => {
+        received = input;
+        return { ...validUser, displayName: "Jane Updated", city: "Davao", country: "Philippines", church: { id: "c1", name: "Davao Victory Church" } };
+      }) as any;
+
+      try {
+        const response = await request(createApp())
+          .patch("/auth/me")
+          .send({ displayName: "Jane Updated", city: "Davao", country: "Philippines", church: "Davao Victory Church" });
+
+        expect(response.status).to.equal(200);
+        expect(received).to.deep.equal({
+          displayName: "Jane Updated",
+          city: "Davao",
+          country: "Philippines",
+          churchName: "Davao Victory Church",
+        });
+        expect(response.body.message.displayName).to.equal("Jane Updated");
+        expect(response.body.message.church.name).to.equal("Davao Victory Church");
+        expect(response.body.message).to.not.have.property("passwordHash");
+      } finally {
+        UserSvc.updateProfile = originalUpdateProfile;
+      }
+    });
+
+    it("returns 400 for an empty body", async () => {
+      const response = await request(createApp()).patch("/auth/me").send({});
+      expect(response.status).to.equal(400);
+    });
+
+    it("returns 404 when the user no longer exists", async () => {
+      const originalUpdateProfile = UserSvc.updateProfile;
+      UserSvc.updateProfile = async () => {
+        throw new UserNotFoundError();
+      };
+
+      try {
+        const response = await request(createApp()).patch("/auth/me").send({ displayName: "Ghost" });
+        expect(response.status).to.equal(404);
+      } finally {
+        UserSvc.updateProfile = originalUpdateProfile;
       }
     });
   });

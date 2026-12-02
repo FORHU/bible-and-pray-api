@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import Joi from "joi";
 import { InvalidCredentialsError, InvalidRefreshTokenError } from "../models/auth.model";
-import { EmailAlreadyRegisteredError, toPublicUser } from "../models/user.model";
+import { EmailAlreadyRegisteredError, toPublicUser, UserNotFoundError } from "../models/user.model";
 import AuthSvc from "../services/auth.service";
 import UserSvc from "../services/user.service";
 
@@ -100,6 +100,34 @@ export default class AuthCtrl {
       }
       return res.json({ message: toPublicUser(user) });
     } catch (error) {
+      return res.status(500).json({ message: error });
+    }
+  }
+
+  static async updateMe(req: Request, res: Response) {
+    const schema = Joi.object({
+      displayName: Joi.string().trim().max(100),
+      city: Joi.string().trim().max(100),
+      country: Joi.string().trim().max(100),
+      church: Joi.string().trim().max(150),
+    }).min(1);
+
+    // Validated against req.body directly, not a destructured { displayName, city, ... } copy:
+    // destructuring absent fields into explicit `undefined` keys would defeat .min(1) above,
+    // since Joi counts a key's presence, not its value.
+    const { error, value } = schema.validate(req.body);
+    if (error) {
+      return res.status(400).json({ message: error.message });
+    }
+
+    try {
+      const { church: churchName, ...rest } = value;
+      const user = await UserSvc.updateProfile(req.user.sub, { ...rest, churchName });
+      return res.json({ message: toPublicUser(user) });
+    } catch (error) {
+      if (error instanceof UserNotFoundError) {
+        return res.status(404).json({ message: error.message });
+      }
       return res.status(500).json({ message: error });
     }
   }

@@ -41,12 +41,27 @@ model User {
   email        String   @unique
   passwordHash String   @map("password_hash")
   displayName  String?  @map("display_name")
+  city         String?
+  country      String?
+  churchId     String?  @map("church_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
+  church        Church?        @relation(fields: [churchId], references: [id])
   refreshTokens RefreshToken[]
 
+  @@index([churchId])
   @@map("users")
+}
+
+model Church {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  users User[]
+
+  @@map("churches")
 }
 
 model RefreshToken {

@@ -193,4 +193,54 @@ router.post("/logout", AuthCtrl.logout);
  */
 router.get("/me", sessionMiddleware, AuthCtrl.me);
 
+/**
+ * @openapi
+ * /v1/auth/me:
+ *   patch:
+ *     tags: [Auth]
+ *     summary: Update the signed-in user's profile
+ *     description: >
+ *       `church` is a plain name; the server resolves it to a church record, creating one
+ *       (case-insensitively deduplicated) if it doesn't exist yet.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             minProperties: 1
+ *             properties:
+ *               displayName: { type: string, maxLength: 100 }
+ *               city: { type: string, maxLength: 100 }
+ *               country: { type: string, maxLength: 100 }
+ *               church: { type: string, maxLength: 150 }
+ *     responses:
+ *       200:
+ *         description: Updated user.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message: { $ref: '#/components/schemas/PublicUser' }
+ *       400:
+ *         description: Validation error (e.g. empty body).
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/ErrorResponse' }
+ *       401:
+ *         description: Missing, invalid, or expired access token.
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/ErrorResponse' }
+ *       404:
+ *         description: Token is valid but the user no longer exists.
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/ErrorResponse' }
+ */
+router.patch("/me", sessionMiddleware, AuthCtrl.updateMe);
+
 export default router;
