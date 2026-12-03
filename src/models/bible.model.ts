@@ -1,35 +1,48 @@
+import type { CanonicalBook } from "./canon";
+import { translations } from "./translations";
+
+export { canonicalBooks, findCanonicalBook, totalVerses } from "./canon";
+export type { CanonicalBook } from "./canon";
+export { translations };
+
+/** The wldeh/bible-api commit every chapter is read from. Immutable, so chapters are cached for good. */
 export const revision = "1d6987e268fcadb1e96ceb487e3d365a5e837f4a";
-export const translation = {
-  id: "en-asv",
-  name: "American Standard Version (1901)",
-  language: "English",
-  attribution: "Public domain. Source: wldeh/bible-api.",
+
+/** A book as one translation has it: localized name, provider folder and its own chapter count. */
+export type TranslationBook = CanonicalBook & { folder: string };
+
+/** Which way a translation's text runs. */
+export type TextDirection = "ltr" | "rtl";
+
+export type Translation = {
+  id: string;
+  name: string;
+  abbreviation: string;
+  language: string;
+  languageCode: string;
+  /** "rtl" for Arabic. */
+  textDirection: TextDirection;
+  attribution: string;
+  /** Letters the provider's copy garbles, as found → meant ("è" → "č"); repaired in verse text when read. */
+  letters?: Record<string, string>;
+  /** Merged verse rows admitted by name, as "<folder> <chapter>:<first>-<last>"; served as their first verse. */
+  merged?: string[];
+  books: TranslationBook[];
 };
 
-// Chapter-file counts from the en-asv tree at the pinned revision, in reading order.
-const catalog: [string, number][] = [
-  ["Genesis", 50], ["Exodus", 40], ["Leviticus", 27], ["Numbers", 36], ["Deuteronomy", 34],
-  ["Joshua", 24], ["Judges", 21], ["Ruth", 4], ["1 Samuel", 31], ["2 Samuel", 24],
-  ["1 Kings", 22], ["2 Kings", 25], ["1 Chronicles", 29], ["2 Chronicles", 36], ["Ezra", 10],
-  ["Nehemiah", 13], ["Esther", 10], ["Job", 42], ["Psalms", 150], ["Proverbs", 31],
-  ["Ecclesiastes", 12], ["Song of Solomon", 8], ["Isaiah", 66], ["Jeremiah", 52],
-  ["Lamentations", 5], ["Ezekiel", 48], ["Daniel", 12], ["Hosea", 14], ["Joel", 3],
-  ["Amos", 9], ["Obadiah", 1], ["Jonah", 4], ["Micah", 7], ["Nahum", 3], ["Habakkuk", 3],
-  ["Zephaniah", 3], ["Haggai", 2], ["Zechariah", 14], ["Malachi", 4], ["Matthew", 28],
-  ["Mark", 16], ["Luke", 24], ["John", 21], ["Acts", 28], ["Romans", 16], ["1 Corinthians", 16],
-  ["2 Corinthians", 13], ["Galatians", 6], ["Ephesians", 6], ["Philippians", 4],
-  ["Colossians", 4], ["1 Thessalonians", 5], ["2 Thessalonians", 3], ["1 Timothy", 6],
-  ["2 Timothy", 4], ["Titus", 3], ["Philemon", 1], ["Hebrews", 13], ["James", 5],
-  ["1 Peter", 5], ["2 Peter", 3], ["1 John", 5], ["2 John", 1], ["3 John", 1],
-  ["Jude", 1], ["Revelation", 22],
-];
+/** The first translation, English (ASV): the default. */
+export const defaultTranslation = translations[0];
 
-export const books = catalog.map(([name, chapters], index) => ({
-  id: name.toLowerCase().replace(/ /g, ""),
-  name,
-  order: index + 1,
-  chapters,
-}));
+export const findTranslation = (id: string) => translations.find(item => item.id === id);
+
+export const findTranslationBook = (version: string, book: string) =>
+  findTranslation(version)?.books.find(item => item.id === book);
+
+/** What `/versions` sends: everything but the book table and the repairs to the provider's copy. */
+export const publicTranslation = ({ books: _books, letters: _letters, merged: _merged, ...rest }: Translation) => rest;
+
+/** What `/:version/books` sends for one book. */
+export const publicBook = ({ folder: _folder, ...rest }: TranslationBook) => rest;
 
 export type ChapterRef = { version: string; book: string; chapter: number };
 export type Verse = { verse: number; text: string };

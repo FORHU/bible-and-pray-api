@@ -98,7 +98,8 @@ export default class AuthCtrl {
       if (!user) {
         return res.status(404).json({ message: "User not found." });
       }
-      return res.json({ message: toPublicUser(user) });
+      const roles = await UserSvc.rolesFor(user.id);
+      return res.json({ message: { ...toPublicUser(user), roles } });
     } catch (error) {
       return res.status(500).json({ message: error });
     }

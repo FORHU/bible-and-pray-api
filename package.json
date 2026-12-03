@@ -13,7 +13,9 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "role:grant": "ts-node --files src/scripts/grant-role.ts",
+    "translation:admit": "ts-node --files src/scripts/admit-translation.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

@@ -60,6 +60,12 @@ model User {
 
   church        Church?        @relation(fields: [churchId], references: [id])
   refreshTokens RefreshToken[]
+  roles         UserRole[]
+  voiceOvers    VoiceOver[]       @relation("VoiceOverContributor")
+  reports       VoiceOverReport[]
+  purchases     BookPurchase[]
+  entitlements  BookEntitlement[]
+  chapterReads  ChapterRead[]
 
   @@index([churchId])
   @@map("users")
