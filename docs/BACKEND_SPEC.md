@@ -98,21 +98,40 @@ Below is a target Prisma schema shape — not literal `.prisma` syntax everywher
 
 ### 2.1 Users & identity
 **User**
-- `id` (uuid, pk), `email` (unique, nullable if social-only), `passwordHash` (nullable), `displayName`, `avatarInitials`/`avatarColor` or avatar image ref, `homeCity`/`homePlace`, `churchId` (fk, nullable), `createdAt`, `updatedAt`, `deletedAt` (soft delete — needed for §7 privacy/erasure).
+- `id` (uuid, pk), `email` (unique, nullable if social-only), `passwordHash` (nullable), `displayName`, `avatarInitials`/`avatarColor` or avatar image ref, `city`, `country`, `churchId` (fk, nullable), `createdAt`, `updatedAt`, `deletedAt` (soft delete — needed for §7 privacy/erasure). *(`city`/`country`/`churchId` — superseding the earlier `homeCity`/`homePlace` placeholder names — are the fields actually implemented in the User Profiles module, matching the mobile app's `CurrentUser.city`/`CurrentUser.country`; `place` stays a client-side computed `"$city, $country"`, not a stored field. Note: the mobile model currently exposes `church` as a plain display string, while the API returns `church: {id, name} | null` — that mapping is still open for whoever wires up the real API call, since the mobile app's auth is still fully mocked.)*
 - `AuthProvider` (1:N): `userId`, `provider` (`email`|`apple`|`google`|`facebook`), `providerUserId`, `createdAt`. Unique on (`provider`,`providerUserId`).
 - Indexes: `email` unique, `churchId`.
 
 **Role / Permission** (admin gating — see §10, "who staffs the queue" is `[OPEN]`, but *some* mechanism is required regardless of the answer)
 - `UserRole`: `userId`, `role` (enum: `user`, `moderator`, `admin`), unique (`userId`,`role`). Keep roles data-driven (table) rather than a single enum column on `User`, so a user can hold more than one and so church/regional-scoped moderation is possible later without a migration.
 
-### 2.2 Bible content (reference data, not user-generated)
+### 2.2 Bible content — on-demand cache, not preloaded reference data `[DECIDED — supersedes the original Language/Translation/Book/Chapter/Verse design below]`
+**Decision:** verse text is not bulk-imported or hand-licensed up front. It's fetched lazily, per chapter, from [`wldeh/bible-api`](https://github.com/wldeh/bible-api) (a free, static JSON mirror of many Bible editions, served over the jsDelivr CDN — no API key, no per-request cost) and cached into our own Postgres table on first request. This directly resolves §10 item 2 (the NIV/Biblica 500-verse licensing blocker) — see the updated §4.8.
+
+**Verified, not assumed:** this catalog is *not* blanket-openly-licensed — each edition carries its own `copyright` metadata in the catalog (`bibles/bibles.json`), and many entries are blank/unclear. English v1 uses `en-kjv`, directly confirmed as `"copyright":"PUBLIC DOMAIN"` in that catalog. Any additional language/edition must be checked the same way before use — treat "it's in this catalog" as no license guarantee by itself.
+
+Flow (cache-aside), for `GET /v1/books/:bookId/chapters/:chapterNumber` and any other verse-text read:
+1. Validate the requested reference (book/chapter/verse numbers are in range for the canonical 66-book structure).
+2. Look up `BibleChapter` by (`revision`, `bookId`, `chapterNumber`).
+3. **Hit:** return the cached verses directly.
+4. **Miss:** fetch the full chapter JSON from `wldeh/bible-api` via jsDelivr, validate + sort the verses, write it into `BibleChapter`, then return it.
+
+**`BibleChapter`** (the cache table) — `id`, `revision` (the upstream API's own edition identifier, e.g. a language+version slug — this *is* our "which translation" key, so there's no separate `Translation` table to keep in sync), `bookId` (fk → `Book`, canonical structure only, see below), `chapterNumber`, `verses` (`Json` — `[{ number, text }]`, exactly as fetched and sorted), `fetchedAt`. Unique (`revision`,`bookId`,`chapterNumber`).
+- Index: (`revision`,`bookId`,`chapterNumber`) (covered by the unique constraint above).
+
+**`Book`** (kept, but now *language/translation-agnostic structural metadata only* — no text, no per-language rows) — `id`, `canonicalOrder` (1–66), `name`, `chapterCount`. Needed for the Books-list progress UI (§1.3) and §4.2/§4.3's "one verse per book"/next-open-verse bookkeeping, independent of which edition's text a user is reading. Per-chapter verse counts, if needed before a chapter's ever been fetched, can themselves be lazily cached the same way (e.g. alongside the first `BibleChapter` fetch for that chapter) rather than seeded — do not hand-maintain a second source of truth for verse counts.
+
+**Risk to track, not a blocker:** `wldeh/bible-api`/jsDelivr is third-party infrastructure outside our control — availability and rate limits aren't guaranteed the way our own DB is. The cache above already absorbs most of this (each chapter is fetched at most once, ever, unless deliberately invalidated), but confirm the exact license terms of whichever specific edition/revision string(s) get used before launch (same spirit as §4.8, much lower stakes than the NIV situation).
+
+<details>
+<summary>Original design (superseded, kept for context on what changed and why)</summary>
+
 **Language** — `id`, `code` (e.g. `en`, `ko`), `name`, `isActive`.
-**Translation** — `id`, `languageId` (fk), `abbreviation` (e.g. `NIV`, `KJV`), `name`, `publisher`, `licenseStatus` (enum: `licensed`, `public_domain`, `free_quota_limited`, `pending`), `freeQuotaVerseLimit` (nullable int — e.g. 500 for NIV), `isActive`. One **active** translation per language at a time per §4.1/§4.8 ("one main translation per language," filters for alternates are `[OPEN]`, see §10).
-**Book** — `id`, `languageId` (fk — books/verse text are per-language since translations differ), `canonicalOrder` (1–66), `name`, `totalVerseCount`.
-- *(Alternative normalization, arguably cleaner: `Book` is language-agnostic (`canonicalOrder`, canonical name/abbreviation), and `Chapter`/`Verse` below carry the language+translation reference. Either works; pick one before migrating — flagged in §10 since it affects several FKs.)*
-**Chapter** — `id`, `bookId` (fk), `number`, `verseCount`.
-**Verse** — `id`, `chapterId` (fk), `number`, `translationId` (fk), `text` (the canonical scripture text — licensed content, see §10 NIV issue), unique (`chapterId`,`number`,`translationId`).
-- Index: (`chapterId`,`number`).
+**Translation** — `id`, `languageId` (fk), `abbreviation` (e.g. `NIV`, `KJV`), `name`, `publisher`, `licenseStatus` (enum: `licensed`, `public_domain`, `free_quota_limited`, `pending`), `freeQuotaVerseLimit` (nullable int — e.g. 500 for NIV), `isActive`. One **active** translation per language at a time per §4.1/§4.8.
+**Verse** — `id`, `chapterId` (fk), `number`, `translationId` (fk), `text` (the canonical scripture text — licensed content), unique (`chapterId`,`number`,`translationId`).
+
+This required bulk-loading and licensing full translation text per language before launch — the `BibleChapter` cache above replaces that with on-demand, per-chapter fetches against an already-openly-licensed source.
+</details>
 
 ### 2.3 Bible rounds & recordings (the core user-generated content)
 **BibleRound** — tracks one full pass through a language's whole Bible.
@@ -270,8 +289,8 @@ When every verse in a language's current round has a voice, that round is "finis
 ### 4.7 Language rankings `[CONFIRMED RULE]`
 Each language tracks its own round count and progress independently; languages are ranked by rounds finished. Each language needs its own licensed translation (§4.8).
 
-### 4.8 Translations / licensing `[CONFIRMED CONSTRAINT, not a code rule but gates launch]`
-English currently uses the NIV, owned by Biblica, whose **free quotation limit is 500 verses** — far below the ~31,102 needed for a full audio Bible. Before any real launch: either obtain a license from Biblica, or switch to a public-domain/permissively-licensed translation (KJV, WEB are named as examples). **Every language needs its own cleared translation**, not just English. This is a hard blocker for production content, independent of engineering work — flag to legal/product, don't let engineering quietly ship with NIV text past the 500-verse quota.
+### 4.8 Translations / licensing `[DECIDED — see §2.2]`
+Originally a hard launch blocker: the NIV (Biblica) free quota is 500 verses vs. ~31,102 needed. **Resolved** by sourcing verse text from `wldeh/bible-api` (§2.2) instead of licensing NIV directly. This is not a blanket fix for every language, though: each edition in that catalog has its own licensing status, verified per-edition via its `copyright` metadata, not assumed from the catalog's existence. English v1 uses `en-kjv`, confirmed `"copyright":"PUBLIC DOMAIN"`. Every additional language needs the same individual check before its revision is added — a quick lookup, not the Biblica-scale negotiation this used to require.
 
 ### 4.9 Church rankings `[CONFIRMED feature, aggregation mechanics not specified]`
 Leaderboard by verses voiced per church, windowed "this month" in the prototype. Decide refresh cadence/materialization strategy based on real scale — not a business rule per se, an implementation choice.
@@ -363,13 +382,13 @@ Recommended integration approach:
 Dependencies flow roughly top-to-bottom; items in the same phase can be parallelized.
 
 **Phase 0 — Foundations**
-- Real auth (signup/login/social), `User`, `AuthProvider`, `UserRole`, `Church`.
-- Static Bible reference data load: `Language`, `Translation`, `Book`, `Chapter`, `Verse` (blocked on §4.8's licensing decision for *which* text to load — don't load NIV past 500 verses without a license).
-- *Test focus:* auth flows (incl. social token verification), reference-data integrity (verse counts per book match known totals), role-gating smoke tests.
+- Real auth (signup/login/social), `User`, `AuthProvider`, `UserRole`, `Church`. *(Auth is done and merged. The `Church`/profile slice (`city`, `country`, `churchId`) is implemented and verified, but not yet committed or merged — see the User Profiles module.)*
+- Static canonical `Book` structure (names, canonical order, chapter counts — no text, no licensing concern; see §2.2). No bulk translation-text load needed anymore — that's now Phase 1's on-demand `BibleChapter` cache, not a Phase 0 preload.
+- *Test focus:* auth flows (incl. social token verification), `Book` structural data integrity, role-gating smoke tests.
 
 **Phase 1 — Core Bible voicing** (depends on Phase 0)
-- `BibleRound`, `VerseRecording`, the next-assignable-verse algorithm (§4.3), upload endpoint with server-side re-validation of eligibility, book/chapter browse endpoints, round-completion detection (§4.6).
-- *Test focus:* **concurrency tests are mandatory here** — simulate N parallel claim attempts on the same verse and assert exactly one succeeds; simulate a user attempting a second verse in an already-voiced book and assert rejection; round-completion edge case (last verse of a round submitted concurrently with another "last verse" attempt elsewhere in the same round).
+- `BibleChapter` cache + the `wldeh/bible-api` fetch-on-miss flow (§2.2), `BibleRound`, `VerseRecording`, the next-assignable-verse algorithm (§4.3), upload endpoint with server-side re-validation of eligibility, book/chapter browse endpoints, round-completion detection (§4.6).
+- *Test focus:* **concurrency tests are mandatory here** — simulate N parallel claim attempts on the same verse and assert exactly one succeeds; simulate a user attempting a second verse in an already-voiced book and assert rejection; round-completion edge case (last verse of a round submitted concurrently with another "last verse" attempt elsewhere in the same round); cache-aside correctness (a concurrent double-miss on the same chapter doesn't fetch/write twice or crash on the resulting unique-constraint race).
 
 **Phase 2 — Moderation** (depends on Phase 1)
 - `VerseReport`, admin queue endpoints, `ModerationAction`, remove/keep actions incl. verse-slot reopening and book-slot freeing.
@@ -387,8 +406,8 @@ Dependencies flow roughly top-to-bottom; items in the same phase can be parallel
 - Language race, church race, level computation; decide live-query vs. materialized/cached based on real traffic expectations.
 - *Test focus:* aggregation correctness against seeded fixtures; performance test if materializing.
 
-**Phase 6 — Licensing & compliance gate** (parallel track, not engineering-sequenced — should start *immediately*, alongside Phase 0, since it can block launch regardless of code readiness)
-- Resolve NIV licensing or swap translations (§4.8) for every language in scope.
+**Phase 6 — Licensing & compliance gate** `[Largely resolved — see §4.8]` (what remains is no longer engineering-blocking)
+- Confirm license terms for the specific `wldeh/bible-api` edition/revision used per language (§2.2/§4.8) — a quick check, not the Biblica-scale blocker this phase originally was.
 
 **Phase 7 — Hardening**
 - Rate limiting/abuse prevention tuning, admin audit-log review, privacy/erasure policy implementation, load testing the concurrency-sensitive paths from Phases 1 & 3 at realistic scale, monitoring/alerting on the background jobs.
@@ -400,7 +419,7 @@ Dependencies flow roughly top-to-bottom; items in the same phase can be parallel
 These are called out individually above; collected here as the single checklist to resolve before/while implementing.
 
 1. **Audio upload/streaming reuse** — the artifact's own notes say an existing system should be reused for this ("which of our voice-upload and streaming systems to reuse"). What system, and where does it live? (§5, §8) — **highest-priority question, ask before writing the audio pipeline.**
-2. **Bible text licensing** — NIV's free quota is 500 verses vs. ~31,102 needed. License from Biblica, or switch languages/translations to public-domain text (KJV/WEB named as options)? Needed per-language, not just English. (§4.8)
+2. ~~**Bible text licensing**~~ — **Resolved**: sourcing verse text from `wldeh/bible-api` via jsDelivr instead of NIV, cached on-demand per chapter rather than bulk-licensed/loaded. (§2.2, §4.8) Residual, non-blocking: confirm the exact edition/revision string's license per language before launch.
 3. **"One verse per book" scope** — lifetime for the user, or per-round? Per-language independently, or global across all languages the user participates in? (§4.2, §4.13)
 4. **"Pray again" daily limit** — explicitly flagged by the artifact as undecided: exact cadence (calendar day vs. rolling 24h), timezone, and whether the clock starts at the prior post or at its expiry. (§4.14)
 5. **Admin queue staffing/roles** — who can be an admin/moderator, and is there more than one tier (e.g. regional moderators vs. global admins)? The prototype has zero access control here. (§6)

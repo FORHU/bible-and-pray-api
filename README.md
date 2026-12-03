@@ -1,8 +1,92 @@
-# Restful API Template
+# Bible and Pray API
 
 A Node.js + TypeScript RESTful API built on Express.js, **PostgreSQL** and **Prisma**, following
 Domain-Driven Design (DDD) principles. It also uses `express-rate-limit` and `helmet` for
 enhanced security, Redis for caching, and Socket.IO for realtime events.
+
+## Windows quick start (fresh computer)
+
+This guide gets the checked-in authentication release running locally. It does not copy database
+data or secrets from another computer.
+
+### Prerequisites
+
+- GitHub Desktop, VS Code, and Docker Desktop installed. Start Docker Desktop before step 5.
+- Node.js `24.22.3` was used to verify this repository. The repository does not currently pin a
+  Node version, so install that version if possible.
+- Corepack, included with the Node.js installation. This guide uses the locked Yarn `1.22.22`
+  through `corepack`; a separate global Yarn installation is not required.
+
+### Setup
+
+1. Clone `FORHU/bible-and-pray-api` in GitHub Desktop. Choose a local folder.
+2. In GitHub Desktop, select **Repository → Open in Visual Studio Code**.
+3. In the VS Code terminal, install the exact locked dependencies:
+
+   ```powershell
+   corepack yarn install --frozen-lockfile
+   ```
+
+4. Create the local configuration file:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   Edit `.env` only. Keep it untracked. Set `POSTGRES_DB`, `POSTGRES_USER`,
+   `POSTGRES_PASSWORD`, `POSTGRES_PORT`, and the matching `DATABASE_URL`. Replace the three
+   auth secrets (`SECRET_KEY`, `ACCESS_TOKEN_SECRET`, and `REFRESH_TOKEN_SECRET`) with local
+   values. Keep `ACCESS_TOKEN_EXPIRY=15m` and `REFRESH_TOKEN_EXPIRY=30d` unless you
+   intentionally need different durations.
+
+   If port `5432` is unavailable, choose an unused local port for `POSTGRES_PORT` and use the
+   same port in `DATABASE_URL`. If the password contains URL-reserved characters, percent-encode
+   it in `DATABASE_URL`.
+
+5. Start the local PostgreSQL 16 container:
+
+   ```powershell
+   docker compose up -d postgres
+   docker compose ps
+   ```
+
+6. Regenerate Prisma Client and apply all checked-in migrations:
+
+   ```powershell
+   corepack yarn prisma:generate
+   corepack yarn prisma:deploy
+   ```
+
+7. Verify the backend:
+
+   ```powershell
+   corepack yarn test
+   .\node_modules\.bin\tsc.cmd --noEmit
+   ```
+
+   The test suite includes a PostgreSQL authentication integration test, so PostgreSQL must be
+   running and migrations must be applied.
+
+8. Start the API:
+
+   ```powershell
+   corepack yarn dev
+   ```
+
+9. Open Swagger UI at `http://localhost:3001/api/docs/`. The raw OpenAPI document is at
+   `http://localhost:3001/api/docs.json`.
+
+### Local services and data
+
+`docker-compose.yml` starts PostgreSQL only. It stores data in the local named Docker volume
+`bible-and-pray-postgres-data`; it is not shared with another computer or committed to Git.
+
+Redis settings are present in `.env`, but Compose does not provision Redis. The current
+authentication startup path does not establish a Redis connection, so PostgreSQL is sufficient for
+the quick start. Configure a reachable Redis instance before working on code that uses caching.
+
+Mailer and service-account settings are optional for the current authentication verification. Do
+not copy production credentials into the local `.env`.
 
 ## Project Structure
 
