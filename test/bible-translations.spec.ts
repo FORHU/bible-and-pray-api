@@ -12,13 +12,25 @@ function appWith() {
 }
 
 describe("Bible translations", () => {
-  it("lists the clean public-domain translations with English (ASV) first, the default", async () => {
+  it("lists English (the default) first, then the other translations by English language name", async () => {
     const res = await request(appWith()).get("/api/v1/bible/versions").expect(200);
-    // KJV is left out: its wldeh data repeats every chapter and splices footnotes into verses.
-    expect(res.body.map((v: { id: string }) => v.id)).to.deep.equal(["en-asv", "de-tkw"]);
-    expect(res.body[0]).to.include({ language: "English", languageCode: "en", abbreviation: "ASV" });
-    expect(res.body[1]).to.include({ language: "Deutsch", languageCode: "de" });
+    // Only wldeh texts with all 66 books, clean verses and a licence that allows selling offline copies.
+    expect(res.body.map((v: { id: string }) => v.id)).to.deep.equal([
+      "en-asv", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "sr-Latn-srp1865", "es-bes",
+    ]);
+    expect(res.body[0]).to.include({ language: "English", languageCode: "en", abbreviation: "ASV", textDirection: "ltr" });
+    expect(res.body[1]).to.include({ language: "العربية", languageCode: "ar", abbreviation: "KEHM", textDirection: "rtl" });
+    expect(res.body[5]).to.include({ language: "Deutsch", languageCode: "de" });
     expect(res.body[0]).to.not.have.property("books");
+  });
+
+  it("lets browsers keep books for a day but asks them to check the list of translations each time", async () => {
+    const app = appWith();
+    // A new translation must show up at once; the ETag keeps the check cheap (304 when unchanged).
+    const versions = await request(app).get("/api/v1/bible/versions").expect(200);
+    expect(versions.headers["cache-control"]).to.equal("no-cache");
+    const books = await request(app).get("/api/v1/bible/es-bes/books").expect(200);
+    expect(books.headers["cache-control"]).to.equal("public, max-age=86400");
   });
 
   it("names books in the translation's language and uses its own chapter counts", async () => {
@@ -48,6 +60,23 @@ describe("Bible translations", () => {
     expect(verses).to.deep.equal([{ verse: 1, text: "Als nun die Zeit kam" }]);
   });
 
+  it("names Arabic books in Arabic, from the provider's own book names", async () => {
+    const res = await request(appWith()).get("/api/v1/bible/arb-kehm/books").expect(200);
+    expect(res.body).to.have.length(66);
+    expect(res.body[0]).to.include({ id: "genesis", name: "التكوين", order: 1, chapters: 50 });
+  });
+
+  it("fetches Arabic chapters from the provider's URL-encoded Arabic folder", async () => {
+    let requested = "";
+    const text = "فِي الْبَدْءِ خَلَقَ اللهُ السَّمَاوَاتِ وَالأَرْضَ،";
+    const verses = await fetchChapter({ version: "arb-kehm", book: "genesis", chapter: 1 }, async path => {
+      requested = path;
+      return { data: { data: [{ book: "التكوين", chapter: "1", verse: "1", text }] } };
+    });
+    expect(requested).to.equal(`arb-kehm/books/${encodeURIComponent("التكوين")}/chapters/1.json`);
+    expect(verses).to.deep.equal([{ verse: 1, text }]);
+  });
+
   it("falls back to the second mirror when the first refuses, but not for a missing chapter", async () => {
     const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { isAxiosError: true, response: { status } });
     const asked: string[] = [];
@@ -70,6 +99,36 @@ describe("Bible translations", () => {
       expect((error as { response: { status: number } }).response.status).to.equal(404);
     }
     expect(asked).to.deep.equal(["cdn:de-tkw/books/1.k%C3%B6nige/chapters/1.json", "raw:de-tkw/books/1.k%C3%B6nige/chapters/1.json", "cdn:missing.json"]);
+  });
+
+  it("serves Serbian with the letters its provider copy garbles repaired", async () => {
+    const verses = await fetchChapter({ version: "sr-Latn-srp1865", book: "john", chapter: 3 }, async () => ({
+      data: { data: [{ book: "Jovanu", chapter: "3", verse: "3", text: "Odgovori Isus i reèe mu: Æe li se roditi" }] },
+    }));
+    expect(verses).to.deep.equal([{ verse: 3, text: "Odgovori Isus i reče mu: Će li se roditi" }]);
+  });
+
+  it("serves the one merged row Arabic was admitted with under its first verse number", async () => {
+    const verses = await fetchChapter({ version: "arb-kehm", book: "acts", chapter: 15 }, async () => ({
+      data: { data: [
+        { book: "أعمال", chapter: "15", verse: "24", text: "عَلِمْنَا" },
+        { book: "أعمال", chapter: "15", verse: "25-26", text: "فَأَجْمَعْنَا بِرَأْيٍ وَاحِدٍ" },
+        { book: "أعمال", chapter: "15", verse: "27", text: "فَأَرْسَلْنَا" },
+      ] },
+    }));
+    expect(verses.map(v => v.verse)).to.deep.equal([24, 25, 27]);
+    expect(verses[1].text).to.equal("فَأَجْمَعْنَا بِرَأْيٍ وَاحِدٍ");
+  });
+
+  it("still refuses merged rows nobody admitted", async () => {
+    try {
+      await fetchChapter({ version: "arb-kehm", book: "acts", chapter: 16 }, async () => ({
+        data: { data: [{ book: "أعمال", chapter: "16", verse: "1-2", text: "ثُمَّ وَصَلَ" }] },
+      }));
+      expect.fail("expected a ScriptureError");
+    } catch (error) {
+      expect((error as { status: number }).status).to.equal(502);
+    }
   });
 
   it("rejects provider rows that belong to a different book", async () => {

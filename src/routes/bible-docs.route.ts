@@ -9,7 +9,10 @@ const object = (properties: Record<string, object>) => ({
 });
 const reference = { version: string, book: string, chapter: integer };
 const verse = { verse: integer, text: string };
-const version = object({ id: string, name: string, language: string, attribution: string });
+const version = object({
+  id: string, name: string, abbreviation: string, language: string, languageCode: string,
+  textDirection: { type: "string", enum: ["ltr", "rtl"] }, attribution: string,
+});
 const book = object({ id: string, name: string, order: integer, chapters: integer });
 const errorBody = { "application/json": { schema: object({ message: string }) } };
 const parameterExamples = { version: "en-asv", book: "psalms", chapter: 23, verse: 1 };
