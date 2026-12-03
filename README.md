@@ -154,6 +154,13 @@ Copy-Item .env.example .env
 - `ACCESS_TOKEN_SECRET` / `REFRESH_TOKEN_SECRET` / `ACCESS_TOKEN_EXPIRY` — JWT settings.
 - `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` — Redis connection.
 - `MAILER_*` — SMTP transport settings.
+- `AUDIO_STORAGE_DIR` — where uploaded voice-overs are written. Default `storage/audio` (git-ignored).
+- `VOICE_OVER_MAX_BYTES` / `VOICE_OVER_MAX_SECONDS` — upload limits. Defaults 6 MB and 30 seconds.
+- `VOICE_OVER_FLAG_THRESHOLD` — reports from different listeners that flag a voice-over. Default 6.
+- `PAYMENT_PROVIDER` — `sandbox` for a fake provider in development (refused in production). Unset:
+  book purchases answer 503.
+- `PAYMENT_WEBHOOK_SECRET` — signs sandbox webhooks.
+- `TEST_DATABASE_URL` — a disposable database for the database-backed tests (see Testing).
 
 ## Running the Project
 
@@ -267,6 +274,81 @@ provide the same PostgreSQL setup; the volume is deliberately not shared or remo
 
 `:id` is a UUID.
 
+### Bible module
+
+Scripture comes from [wldeh/bible-api](https://github.com/wldeh/bible-api) at a pinned revision
+(jsDelivr, falling back to raw GitHub for files jsDelivr will not serve) and is cached per chapter
+in `bible_chapters`. Two public-domain translations are offered: **English, ASV** (`en-asv`, the
+default) and **Deutsch, Kautzsch–Weizsäcker** (`de-tkw`). Book ids (`genesis`, `1kings`, …) are the
+same in every translation; each translation maps them to its own folder, name and chapter count
+(`src/models/bible.model.ts`). KJV and the public-domain Spanish texts are left out because their
+wldeh data has footnotes or cross-references spliced into the verses.
+
+| Method | Path (under `/api`) | Auth | What it does |
+| ------ | ------------------- | ---- | ------------ |
+| `GET` | `/v1/bible/versions` | — | Translations, with language |
+| `GET` | `/v1/bible/:version/books` | — | 66 books: localized name, chapters, verses |
+| `GET` | `/v1/bible/:version/books/:book/chapters/:n` | — | A chapter's verses |
+| `GET` | `/v1/bible/:version/progress` | — | Voiced verses, overall and per book |
+| `GET` | `/v1/bible/:version/reading` | user | The chapters you marked read, by book |
+| `PUT` | `/v1/bible/:version/books/:book/chapters/:n/read` | user | Mark a chapter read (idempotent) |
+| `DELETE` | `/v1/bible/:version/books/:book/chapters/:n/read` | user | Unmark it |
+| `GET` | `/v1/bible/:version/books/:book/chapters/:n/voice-overs` | optional | A chapter's voice-overs |
+| `POST` | `/v1/bible/:version/books/:book/chapters/:n/verses/:v/voice-over` | user | Upload a recording (body: `audio/wav` or `audio/mp4`) |
+| `GET` | `/v1/voice-overs/mine` | user | Your voice-overs, used of 66 |
+| `GET` | `/v1/voice-overs/:id/audio` | — | Stream a recording (Range supported) |
+| `POST` | `/v1/voice-overs/:id/reports` | user | `{ reason, description? }` |
+| `GET` | `/v1/admin/voice-overs?scope=review\|reported` | moderator | Moderation queue with reason tallies |
+| `GET` | `/v1/admin/voice-overs/:id` | moderator | One voice-over with its reports and decisions |
+| `POST` | `/v1/admin/voice-overs/:id/decision` | moderator | `{ action: review\|approve\|remove, note? }` |
+| `PUT` | `/v1/admin/store/books/:bookId/price` | admin | `{ amountCents, currency, active }` |
+| `GET` | `/v1/store/books` | user | Prices and what you own |
+| `GET` | `/v1/store/entitlements` | user | Books you own (restore on a new device) |
+| `POST` | `/v1/store/books/:bookId/purchases` | user | Start (or resume) a purchase |
+| `GET` | `/v1/store/purchases/:id` | user | One of your purchases |
+| `POST` | `/v1/store/purchases/:id/confirm` | user | `{ proof? }`: settle it with the provider |
+| `GET` | `/v1/store/books/:bookId/download?version=` | owner | The whole book for offline reading |
+| `POST` | `/v1/payments/webhooks/:provider` | signature | Provider notifications |
+| `POST` | `/v1/payments/sandbox/payments/:paymentId/:outcome` | user, dev | Sandbox: pay, decline or cancel |
+
+Errors that break a rule answer `{ message, code }`; `message` is written for the user.
+
+**Where each rule is enforced**
+
+- *One voice-over per verse, first come, first served* and *one per user per book (so 66 in all)*:
+  unique constraints on `voice_overs`. A row's `live` column is `TRUE` while it holds its slots and
+  `NULL` once removed (Postgres treats NULLs as distinct), so a removed recording frees its verse
+  and its reader's book. CHECK constraints tie `live` to `status`. Concurrent uploads for one verse
+  store exactly one; the losers get 409 and their files are deleted.
+- *One report per user per voice-over*: unique `(voice_over_id, reporter_id)`. The sixth report
+  from different listeners moves it from `active` to `flagged` in the same transaction and logs a
+  `moderation_actions` row; only one report can make that move. Flagged recordings stay playable.
+- *Reading progress* (separate from voice-overs): one `chapter_reads` row per user, translation,
+  book and chapter (the primary key), so marking twice changes nothing; the chapter must exist in
+  that translation. A book's progress is its chapters read of its chapters. Rows go with the account.
+- *Moderation*: `active → flagged → under_review → approved | removed` (moderators can also approve
+  or remove at any point before removal). Every decision is logged with who made it.
+- *Uploads*: format (PCM WAV or MP4 audio), duration and size are read from the file itself
+  (`src/utils/audio.util.ts`); storage keys are generated server-side.
+- *Purchases*: the price is copied from `book_prices` (never from the client); `open_key` allows one
+  pending purchase per user and book; ownership is a `book_entitlements` row (unique per user and
+  book) created only when the provider confirms the payment, by `confirm` or by a signed webhook.
+  Webhook events are recorded once (`payment_events`), and every status change is conditional, so
+  repeated callbacks change nothing. Downloads read the entitlement and never create a payment.
+
+**Staff roles.** Give an existing account a role with:
+
+```bash
+yarn role:grant reader@example.com moderator   # reviews reported voice-overs
+yarn role:grant reader@example.com admin       # also sets book prices
+```
+
+**Not built yet.** Real payments: App Store / Google Play in-app purchase must verify receipts in a
+`PaymentGateway` (`src/services/payments/`), which already has the shape for it (`proof` on
+confirm, webhooks for server notifications). Until then only the development sandbox exists. Audio
+is stored on local disk (`LocalAudioStorage`); production needs object storage behind the same
+`AudioStorage` interface.
+
 ## API Documentation (Swagger)
 
 Swagger (OpenAPI) is a machine-readable description of every endpoint — its request body,
@@ -320,4 +402,15 @@ Tests use Mocha, Chai and Supertest:
 
 ```bash
 yarn test
+```
+
+The voice-over, moderation and store suites run against a real PostgreSQL database, because the
+rules they cover are database constraints (including concurrent uploads and reports). They are
+skipped unless `TEST_DATABASE_URL` points at a disposable database with the migrations applied.
+Its tables are emptied before every test, so never point it at real data:
+
+```bash
+docker exec bible-and-pray-postgres psql -U bible_and_pray -d bible_and_pray -c "create database bible_and_pray_test"
+DATABASE_URL="postgresql://…/bible_and_pray_test?schema=public" yarn prisma:deploy
+TEST_DATABASE_URL="postgresql://…/bible_and_pray_test?schema=public" yarn test
 ```

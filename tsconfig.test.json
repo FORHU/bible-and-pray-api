@@ -6,5 +6,6 @@
   },
   "include": [
     "test/**/*.ts",
+    "types/**/*.d.ts",
   ]
 }

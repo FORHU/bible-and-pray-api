@@ -3,6 +3,7 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import swaggerUi from "swagger-ui-express";
+import { jsonBody } from "./middleware/body.middleware";
 import router from "./routes";
 import swaggerSpec from "./docs/swagger";
 import { isDev } from "./config";
@@ -21,7 +22,8 @@ app.use(
   }),
 );
 
-app.use(express.json());
+// JSON bodies, keeping the raw bytes for signed payment webhooks.
+app.use(jsonBody);
 
 // Set up rate limiting middleware
 const limiter = rateLimit({

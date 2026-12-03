@@ -191,18 +191,22 @@ describe("Auth controller", () => {
   });
 
   describe("me", () => {
-    it("returns the signed-in user without the password hash", async () => {
+    it("returns the signed-in user and their staff roles, without the password hash", async () => {
       const originalFindById = UserSvc.findById;
+      const originalRolesFor = UserSvc.rolesFor;
       UserSvc.findById = (async () => validUser) as any;
+      UserSvc.rolesFor = (async () => ["moderator"]) as any;
 
       try {
         const response = await request(createApp()).get("/auth/me");
 
         expect(response.status).to.equal(200);
         expect(response.body.message.email).to.equal(validUser.email);
+        expect(response.body.message.roles).to.deep.equal(["moderator"]);
         expect(response.body.message).to.not.have.property("passwordHash");
       } finally {
         UserSvc.findById = originalFindById;
+        UserSvc.rolesFor = originalRolesFor;
       }
     });
 
