@@ -41,7 +41,8 @@ export const createProviderGet =
     }
   };
 
-const providerGet = createProviderGet(
+/** The pinned revision's two mirrors, as the API and the admission script read them. */
+export const providerGet = createProviderGet(
   path => jsdelivr.get(path),
   path => rawGithub.get(path),
 );
