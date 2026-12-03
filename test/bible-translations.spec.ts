@@ -12,12 +12,15 @@ function appWith() {
 }
 
 describe("Bible translations", () => {
-  it("lists the clean public-domain translations with English (ASV) first, the default", async () => {
+  it("lists English (the default) first, then the other translations by English language name", async () => {
     const res = await request(appWith()).get("/api/v1/bible/versions").expect(200);
-    // KJV is left out: its wldeh data repeats every chapter and splices footnotes into verses.
-    expect(res.body.map((v: { id: string }) => v.id)).to.deep.equal(["en-asv", "de-tkw"]);
+    // Only wldeh texts with all 66 books, clean verses and a licence that allows selling offline copies.
+    expect(res.body.map((v: { id: string }) => v.id)).to.deep.equal([
+      "en-asv", "arb-kehm", "ckb-okss", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "sr-Latn-srp1865", "es-bes",
+    ]);
     expect(res.body[0]).to.include({ language: "English", languageCode: "en", abbreviation: "ASV", textDirection: "ltr" });
-    expect(res.body[1]).to.include({ language: "Deutsch", languageCode: "de" });
+    expect(res.body[1]).to.include({ language: "العربية", languageCode: "ar", abbreviation: "KEHM", textDirection: "rtl" });
+    expect(res.body[6]).to.include({ language: "Deutsch", languageCode: "de" });
     expect(res.body[0]).to.not.have.property("books");
   });
 
@@ -46,6 +49,23 @@ describe("Bible translations", () => {
     });
     expect(requested).to.equal("de-tkw/books/1.k%C3%B6nige/chapters/2.json");
     expect(verses).to.deep.equal([{ verse: 1, text: "Als nun die Zeit kam" }]);
+  });
+
+  it("names Arabic books in Arabic, from the provider's own book names", async () => {
+    const res = await request(appWith()).get("/api/v1/bible/arb-kehm/books").expect(200);
+    expect(res.body).to.have.length(66);
+    expect(res.body[0]).to.include({ id: "genesis", name: "التكوين", order: 1, chapters: 50 });
+  });
+
+  it("fetches Arabic chapters from the provider's URL-encoded Arabic folder", async () => {
+    let requested = "";
+    const text = "فِي الْبَدْءِ خَلَقَ اللهُ السَّمَاوَاتِ وَالأَرْضَ،";
+    const verses = await fetchChapter({ version: "arb-kehm", book: "genesis", chapter: 1 }, async path => {
+      requested = path;
+      return { data: { data: [{ book: "التكوين", chapter: "1", verse: "1", text }] } };
+    });
+    expect(requested).to.equal(`arb-kehm/books/${encodeURIComponent("التكوين")}/chapters/1.json`);
+    expect(verses).to.deep.equal([{ verse: 1, text }]);
   });
 
   it("falls back to the second mirror when the first refuses, but not for a missing chapter", async () => {
