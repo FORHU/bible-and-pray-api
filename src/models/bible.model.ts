@@ -20,9 +20,13 @@ export type Translation = {
   abbreviation: string;
   language: string;
   languageCode: string;
-  /** "rtl" for Arabic and Kurdish. */
+  /** "rtl" for Arabic. */
   textDirection: TextDirection;
   attribution: string;
+  /** Letters the provider's copy garbles, as found → meant ("è" → "č"); repaired in verse text when read. */
+  letters?: Record<string, string>;
+  /** Merged verse rows admitted by name, as "<folder> <chapter>:<first>-<last>"; served as their first verse. */
+  merged?: string[];
   books: TranslationBook[];
 };
 
@@ -34,8 +38,8 @@ export const findTranslation = (id: string) => translations.find(item => item.id
 export const findTranslationBook = (version: string, book: string) =>
   findTranslation(version)?.books.find(item => item.id === book);
 
-/** What `/versions` sends: everything but the book table. */
-export const publicTranslation = ({ books: _books, ...rest }: Translation) => rest;
+/** What `/versions` sends: everything but the book table and the repairs to the provider's copy. */
+export const publicTranslation = ({ books: _books, letters: _letters, merged: _merged, ...rest }: Translation) => rest;
 
 /** What `/:version/books` sends for one book. */
 export const publicBook = ({ folder: _folder, ...rest }: TranslationBook) => rest;

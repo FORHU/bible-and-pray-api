@@ -17,6 +17,8 @@ export function renderTranslation(meta: TranslationMeta, rows: BookRow[]): strin
     `    languageCode: ${q(meta.languageCode)},`,
     `    textDirection: ${q(meta.textDirection)},`,
     `    attribution: ${q(meta.attribution)},`,
+    ...(meta.letters ? [`    letters: ${JSON.stringify(meta.letters)},`] : []),
+    ...(meta.merged ? [`    merged: ${JSON.stringify(meta.merged)},`] : []),
     "  },",
     "  // Canonical id, provider folder, name shown, chapters.",
     "  [",

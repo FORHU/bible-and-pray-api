@@ -23,6 +23,13 @@ describe("renderTranslation", () => {
     expect(lines).to.include('    language: "العربية",');
     expect(lines).to.include('    textDirection: "rtl",');
     expect(lines).to.include('    ["genesis", "التكوين", "التكوين", 50],');
+    expect(lines.some(line => line.includes("letters") || line.includes("merged"))).to.equal(false);
+  });
+
+  it("writes the repairs a text was admitted with", () => {
+    const lines = renderTranslation({ ...meta, letters: { "è": "č" }, merged: ["أعمال 15:25-26"] }, []).split("\n");
+    expect(lines).to.include('    letters: {"è":"č"},');
+    expect(lines).to.include('    merged: ["أعمال 15:25-26"],');
   });
 
   it("writes source that builds the translation it was given", () => {

@@ -40,4 +40,12 @@ describe("checkChapter", () => {
 
     expect(checkChapter("1juan", 1, [row("1", "como está escrito en Juan 1:1 y más")]).problems).to.deep.equal([]);
   });
+
+  it("sees a glued note through the invisible direction marks right-to-left texts carry", () => {
+    // Kurdish Genesis 1:6 as the provider has it: a right-to-left mark (U+200F) inside "1:6".
+    const text = "خودا فەرمووی: «با بۆشاییەک1\u200F:6 بۆشاییەک: بۆشاییەکی لێککشاوە.\u200F لەنێوان ئاوەکاندا ببێت»";
+    const result = checkChapter("پەیدابوون", 1, [{ book: "پەیدابوون", chapter: "1", verse: "6", text }]);
+    expect(result.problems).to.have.length(1);
+    expect(result.problems[0]).to.match(/translator note glued into the verse/);
+  });
 });

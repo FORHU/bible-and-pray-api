@@ -11,6 +11,7 @@ export default defineTranslation(
     languageCode: "sr",
     textDirection: "ltr",
     attribution: "Public domain. Source: eBible.org via wldeh/bible-api.",
+    letters: {"è":"č","æ":"ć","ð":"đ","È":"Č","Æ":"Ć","Ð":"Đ"},
   },
   // Canonical id, provider folder, name shown, chapters.
   [
@@ -59,9 +60,9 @@ export default defineTranslation(
     ["john", "jovanu", "Jovanu", 21],
     ["acts", "delaapostolska", "Dela apostolska", 28],
     ["romans", "rimljanima", "Rimljanima", 16],
-    ["1corinthians", "1korinæanima", "1 Korinæanima", 16],
-    ["2corinthians", "2korinæanima", "2 Korinæanima", 13],
-    ["galatians", "galaæanima", "Galaæanima", 6],
+    ["1corinthians", "1korinæanima", "1 Korinćanima", 16],
+    ["2corinthians", "2korinæanima", "2 Korinćanima", 13],
+    ["galatians", "galaæanima", "Galaćanima", 6],
     ["ephesians", "efežanima", "Efežanima", 6],
     ["philippians", "filipljanima", "Filipljanima", 4],
     ["colossians", "kološanima", "Kološanima", 4],

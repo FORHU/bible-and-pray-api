@@ -16,7 +16,7 @@ import fs from "fs";
 import path from "path";
 import { canonicalBooks, revision } from "../models/bible.model";
 import type { BookRow } from "../models/translations/define";
-import { providerGet } from "../services/bible.service";
+import { normalizeRows, providerGet, repairLetters } from "../services/bible.service";
 import { checkChapter, ProviderRow } from "./admission/check";
 import { matchFolders, Shape } from "./admission/match";
 import { renderTranslation } from "./admission/render";
@@ -88,7 +88,10 @@ async function admit(id: string, english: Map<string, Shape>): Promise<boolean> 
   const books = new Map<string, ProviderRow[][]>();
   const shapes = new Map<string, Shape>();
   await pool(folders, parallel, async folder => {
-    const chapters = await readBook(id, folder);
+    // Checked as the API will serve them: with the repairs this text was admitted with.
+    const chapters = (await readBook(id, folder)).map(
+      (rows, index) => normalizeRows(rows, folder, index + 1, meta) as ProviderRow[],
+    );
     if (chapters.length === 0) problems.push(`${folder}: no chapters`);
     const shape = chapters.map((rows, index) => {
       const check = checkChapter(folder, index + 1, rows);
@@ -121,7 +124,8 @@ async function admit(id: string, english: Map<string, Shape>): Promise<boolean> 
       review.push(`${book.id} (${folder}): ${chapters.length} chapters; the English text has ${book.chapters}`);
     }
     if (verses !== book.verses) review.push(`${book.id} (${folder}): ${verses} verses; the canon counts ${book.verses}`);
-    return [book.id, folder, names?.[book.id] ?? String(chapters[0][0].book).trim(), chapters.length];
+    const name = names?.[book.id] ?? repairLetters(String(chapters[0][0].book).trim(), meta.letters);
+    return [book.id, folder, name, chapters.length];
   });
 
   const file = path.join(__dirname, "../models/translations", `${id}.ts`);

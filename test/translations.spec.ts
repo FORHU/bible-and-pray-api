@@ -20,6 +20,10 @@ describe("Translation files", () => {
         expect(translation.attribution).to.contain("wldeh/bible-api");
         expect(publicTranslation(translation)).to.include({ textDirection: translation.textDirection });
       });
+
+      it("keeps its repairs to the provider's copy to itself", () => {
+        expect(publicTranslation(translation)).to.not.have.any.keys("books", "letters", "merged");
+      });
     });
   }
 

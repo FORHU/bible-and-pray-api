@@ -2,8 +2,9 @@ import express, { Request, Response } from "express";
 import { findTranslation, findTranslationBook, publicBook, publicTranslation, ScriptureError, translations } from "../models/bible.model";
 import { readChapter } from "../services/bible.service";
 
-function send(res: Response, body: unknown) {
-  return res.set("Cache-Control", "public, max-age=86400").json(body);
+/** Scripture at the pinned revision never changes, so browsers may keep it for a day. */
+function send(res: Response, body: unknown, cacheControl = "public, max-age=86400") {
+  return res.set("Cache-Control", cacheControl).json(body);
 }
 
 function numberParam(value: string) {
@@ -16,7 +17,8 @@ function numberParam(value: string) {
 
 export function createBibleRouter(read = readChapter) {
   const router = express.Router();
-  router.get("/versions", (_, res) => send(res, translations.map(publicTranslation)));
+  // The list grows when a translation is admitted: browsers check it each time (304 via the ETag).
+  router.get("/versions", (_, res) => send(res, translations.map(publicTranslation), "no-cache"));
   router.param("version", (_, res, next, value) => {
     if (findTranslation(value)) return next();
     res.status(404).json({ message: "Version not found." });

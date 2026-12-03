@@ -6,6 +6,11 @@ import type { TranslationMeta } from "../../models/translations/define";
  * runs. [map] settles folders the script cannot tell apart (folder → book id); every text here has
  * Philemon and Jude, one chapter of about 25 verses each. [names] corrects a book name the provider
  * spells wrongly (book id → name); none needs it yet.
+ *
+ * Two repairs were approved one text at a time, and travel into the translation file so the API
+ * applies them too: [letters] fixes letters the provider's copy garbles throughout (found → meant),
+ * and [merged] admits a merged verse row by name ("<folder> <chapter>:<first>-<last>"), served as
+ * its first verse.
  */
 export type Source = Omit<TranslationMeta, "id"> & { map?: Record<string, string>; names?: Record<string, string> };
 
@@ -21,8 +26,12 @@ export const sources: Record<string, Source> = {
     languageCode: "ar",
     textDirection: "rtl",
     attribution: biblica("1988, 1997, 2012"),
+    // The translator joined Acts 15:25-26 into one sentence; the only merged row in the text.
+    merged: ["أعمال 15:25-26"],
     map: { "فليمون": "philemon", "يهوذا": "jude" },
   },
+  // Not admitted: translator notes are glued into about 2,000 verses, hidden behind right-to-left
+  // marks (U+200F inside "1:6"). Kept to record why it was tried; it is not in src/models/translations.
   "ckb-okss": {
     name: "Kurdi Sorani Standard (Biblica® Open)",
     abbreviation: "OKSS",
@@ -66,6 +75,8 @@ export const sources: Record<string, Source> = {
     languageCode: "sr",
     textDirection: "ltr",
     attribution: publicDomain,
+    // The provider's copy shows č, ć and đ as è, æ and ð (a Windows-1250 text read as Windows-1252).
+    letters: { "è": "č", "æ": "ć", "ð": "đ", "È": "Č", "Æ": "Ć", "Ð": "Đ" },
     map: { filemonu: "philemon", judina: "jude" },
   },
   "es-bes": {

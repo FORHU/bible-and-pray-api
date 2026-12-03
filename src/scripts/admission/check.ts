@@ -35,8 +35,10 @@ export function checkChapter(folder: string, chapter: number, rows: ProviderRow[
     if (seen.has(verse)) problems.push(`${at}: repeated`);
     seen.add(verse);
     const text = typeof row.text === "string" ? row.text.trim() : "";
+    // Invisible format characters (such as the right-to-left mark in "1:6", U+200F) hide a marker.
+    const visible = text.replace(/\p{Cf}/gu, "");
     if (text === "") problems.push(`${at}: empty`);
-    else if (new RegExp(String.raw`\S${chapter}[:.]${verse}(\s|$)`, "u").test(text)) {
+    else if (new RegExp(String.raw`\S${chapter}[:.]${verse}(\s|$)`, "u").test(visible)) {
       problems.push(`${at}: translator note glued into the verse: ${text.slice(0, 80)}`);
     }
   }

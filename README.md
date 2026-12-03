@@ -278,11 +278,20 @@ provide the same PostgreSQL setup; the volume is deliberately not shared or remo
 
 Scripture comes from [wldeh/bible-api](https://github.com/wldeh/bible-api) at a pinned revision
 (jsDelivr, falling back to raw GitHub for files jsDelivr will not serve) and is cached per chapter
-in `bible_chapters`. Two public-domain translations are offered: **English, ASV** (`en-asv`, the
-default) and **Deutsch, Kautzsch–Weizsäcker** (`de-tkw`). Book ids (`genesis`, `1kings`, …) are the
-same in every translation; each translation maps them to its own folder, name and chapter count
-(`src/models/bible.model.ts`). KJV and the public-domain Spanish texts are left out because their
-wldeh data has footnotes or cross-references spliced into the verses.
+in `bible_chapters`. Eight translations are offered, English (ASV, `en-asv`) first as the default,
+then Arabic (`arb-kehm`), Chichewa (`ny-tccl`), Czech (`cs-bkr`), Ewe (`ee-oal`), German (`de-tkw`),
+Serbian (`sr-Latn-srp1865`) and Spanish (`es-bes`). Each is public domain or CC BY-SA 4.0, credited
+in its `attribution`; Arabic has `textDirection: "rtl"`. Book ids (`genesis`, `1kings`, …) are the same in every translation; each
+file in `src/models/translations/` maps them to the translation's own folder, name and chapter count.
+
+Most wldeh texts cannot be offered: many have translator notes or cross-references glued into the
+verses, merge verses into ranges, lack books, or carry a non-commercial licence. To add one, give it
+an entry (name, credit, direction) in `src/scripts/admission/sources.ts` and run
+`npm run translation:admit -- <wldeh-id>`. The script maps its folders to our books, checks every
+chapter, and writes its translation file; then add that file to `src/models/translations/index.ts`.
+Read the book names in the written file: the check does not catch character-set damage. Two
+repairs were approved one text at a time and live in `sources.ts`: Arabic's single merged row
+(Acts 15:25-26, served as verse 25) and Serbian's garbled letters (è, æ, ð for č, ć, đ).
 
 | Method | Path (under `/api`) | Auth | What it does |
 | ------ | ------------------- | ---- | ------------ |
