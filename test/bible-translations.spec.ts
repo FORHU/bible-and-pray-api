@@ -1,0 +1,85 @@
+import { expect } from "chai";
+import express from "express";
+import { describe, it } from "mocha";
+import request from "supertest";
+import { createBibleRouter } from "../src/routes/bible.route";
+import { createProviderGet, fetchChapter } from "../src/services/bible.service";
+
+function appWith() {
+  const app = express();
+  app.use("/api/v1/bible", createBibleRouter(async ref => [{ verse: 1, text: `${ref.version} ${ref.book} ${ref.chapter}` }]));
+  return app;
+}
+
+describe("Bible translations", () => {
+  it("lists the clean public-domain translations with English (ASV) first, the default", async () => {
+    const res = await request(appWith()).get("/api/v1/bible/versions").expect(200);
+    // KJV is left out: its wldeh data repeats every chapter and splices footnotes into verses.
+    expect(res.body.map((v: { id: string }) => v.id)).to.deep.equal(["en-asv", "de-tkw"]);
+    expect(res.body[0]).to.include({ language: "English", languageCode: "en", abbreviation: "ASV" });
+    expect(res.body[1]).to.include({ language: "Deutsch", languageCode: "de" });
+    expect(res.body[0]).to.not.have.property("books");
+  });
+
+  it("names books in the translation's language and uses its own chapter counts", async () => {
+    const res = await request(appWith()).get("/api/v1/bible/de-tkw/books").expect(200);
+    expect(res.body).to.have.length(66);
+    expect(res.body[0]).to.deep.equal({ id: "genesis", name: "1. Mose", order: 1, chapters: 50, verses: 1533 });
+    expect(res.body.find((b: { id: string }) => b.id === "joel").chapters).to.equal(4);
+    expect(res.body.find((b: { id: string }) => b.id === "malachi").chapters).to.equal(3);
+    expect(res.body[0]).to.not.have.property("folder");
+  });
+
+  it("reads a chapter that exists in one translation and refuses it in another", async () => {
+    const app = appWith();
+    const english = await request(app).get("/api/v1/bible/en-asv/books/malachi/chapters/4").expect(200);
+    expect(english.body.verses[0].text).to.equal("en-asv malachi 4");
+    await request(app).get("/api/v1/bible/de-tkw/books/malachi/chapters/4").expect(404);
+    await request(app).get("/api/v1/bible/de-tkw/books/joel/chapters/4").expect(200);
+  });
+
+  it("fetches German chapters from the provider's localized, URL-encoded folder", async () => {
+    let requested = "";
+    const verses = await fetchChapter({ version: "de-tkw", book: "1kings", chapter: 2 }, async path => {
+      requested = path;
+      return { data: { data: [{ book: "1. Könige", chapter: "2", verse: "1", text: " Als nun die Zeit kam " }] } };
+    });
+    expect(requested).to.equal("de-tkw/books/1.k%C3%B6nige/chapters/2.json");
+    expect(verses).to.deep.equal([{ verse: 1, text: "Als nun die Zeit kam" }]);
+  });
+
+  it("falls back to the second mirror when the first refuses, but not for a missing chapter", async () => {
+    const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { isAxiosError: true, response: { status } });
+    const asked: string[] = [];
+    const get = createProviderGet(
+      async path => {
+        asked.push(`cdn:${path}`);
+        throw httpError(path.includes("missing") ? 404 : 403);
+      },
+      async path => {
+        asked.push(`raw:${path}`);
+        return { data: "from raw" };
+      },
+    );
+
+    expect(await get("de-tkw/books/1.k%C3%B6nige/chapters/1.json")).to.deep.equal({ data: "from raw" });
+    try {
+      await get("missing.json");
+      expect.fail("expected the 404 to propagate");
+    } catch (error) {
+      expect((error as { response: { status: number } }).response.status).to.equal(404);
+    }
+    expect(asked).to.deep.equal(["cdn:de-tkw/books/1.k%C3%B6nige/chapters/1.json", "raw:de-tkw/books/1.k%C3%B6nige/chapters/1.json", "cdn:missing.json"]);
+  });
+
+  it("rejects provider rows that belong to a different book", async () => {
+    try {
+      await fetchChapter({ version: "en-asv", book: "genesis", chapter: 1 }, async () => ({
+        data: { data: [{ book: "Exodus", chapter: 1, verse: 1, text: "Now these are the names" }] },
+      }));
+      expect.fail("expected a ScriptureError");
+    } catch (error) {
+      expect((error as { status: number }).status).to.equal(502);
+    }
+  });
+});

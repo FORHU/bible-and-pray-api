@@ -1,5 +1,5 @@
 import express, { Request, Response } from "express";
-import { books, ScriptureError, translation } from "../models/bible.model";
+import { findTranslation, findTranslationBook, publicBook, publicTranslation, ScriptureError, translations } from "../models/bible.model";
 import { readChapter } from "../services/bible.service";
 
 function send(res: Response, body: unknown) {
@@ -16,19 +16,19 @@ function numberParam(value: string) {
 
 export function createBibleRouter(read = readChapter) {
   const router = express.Router();
-  router.get("/versions", (_, res) => send(res, [translation]));
+  router.get("/versions", (_, res) => send(res, translations.map(publicTranslation)));
   router.param("version", (_, res, next, value) => {
-    if (value === translation.id) return next();
+    if (findTranslation(value)) return next();
     res.status(404).json({ message: "Version not found." });
   });
-  router.get("/:version/books", (_, res) => send(res, books));
+  router.get("/:version/books", (req, res) => send(res, findTranslation(req.params.version)!.books.map(publicBook)));
 
   async function passage(req: Request, res: Response) {
     try {
       const { version, book } = req.params;
       const chapter = numberParam(req.params.chapter);
       const verse = req.params.verse === undefined ? undefined : numberParam(req.params.verse);
-      const entry = books.find(item => item.id === book);
+      const entry = findTranslationBook(version, book);
       if (!entry || chapter > entry.chapters) throw new ScriptureError(404, "Book or chapter not found.");
 
       const ref = { version, book, chapter };

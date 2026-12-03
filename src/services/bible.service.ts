@@ -1,13 +1,16 @@
 import axios from "axios";
 import Joi from "joi";
-import { ChapterRef, revision, ScriptureError, Verse } from "../models/bible.model";
+import { ChapterRef, findTranslationBook, revision, ScriptureError, Verse } from "../models/bible.model";
 import { chapterRepository } from "../repositories/bible.repository";
 
-const provider = axios.create({
-  baseURL: `https://cdn.jsdelivr.net/gh/wldeh/bible-api@${revision}/bibles/`,
-  timeout: 5000,
-  maxContentLength: 1024 * 1024,
-});
+const mirror = (baseURL: string) => axios.create({ baseURL, timeout: 5000, maxContentLength: 1024 * 1024 });
+
+/**
+ * Two mirrors of the same pinned (immutable) revision. jsDelivr refuses files it has not cached yet
+ * for repositories over 50 MB, as wldeh/bible-api is, so raw GitHub serves whatever it refuses.
+ */
+const jsdelivr = mirror(`https://cdn.jsdelivr.net/gh/wldeh/bible-api@${revision}/bibles/`);
+const rawGithub = mirror(`https://raw.githubusercontent.com/wldeh/bible-api/${revision}/bibles/`);
 
 const providerRow = Joi.object({
   book: Joi.string().required(),
@@ -17,11 +20,41 @@ const providerRow = Joi.object({
 });
 const chapterData = Joi.array().items(providerRow).min(1).unique("verse").required();
 
-export async function fetchChapter(ref: ChapterRef): Promise<Verse[]> {
-  let payload;
+/** "1. Mose" and "1.mose", "Song of Solomon" and "songofsolomon" name the same book. */
+const sameBook = (a: string, b: string) => {
+  const key = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s/g, "");
+  return key(a) === key(b);
+};
+
+/** GETs a path under the provider's `bibles/` root. Tests pass their own. */
+export type ProviderGet = (path: string) => Promise<{ data: unknown }>;
+
+/** Tries [primary], then [fallback] for any failure except a genuine 404 (a missing chapter). */
+export const createProviderGet =
+  (primary: ProviderGet, fallback: ProviderGet): ProviderGet =>
+  async path => {
+    try {
+      return await primary(path);
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) throw error;
+      return fallback(path);
+    }
+  };
+
+const providerGet = createProviderGet(
+  path => jsdelivr.get(path),
+  path => rawGithub.get(path),
+);
+
+export async function fetchChapter(ref: ChapterRef, get: ProviderGet = providerGet): Promise<Verse[]> {
+  const book = findTranslationBook(ref.version, ref.book);
+  if (!book) throw new ScriptureError(404, "Book or chapter not found.");
+  let payload: { data?: unknown } | undefined;
   try {
-    const response = await provider.get(`${ref.version}/books/${ref.book}/chapters/${ref.chapter}.json`);
-    payload = response.data;
+    const response = await get(
+      `${encodeURIComponent(ref.version)}/books/${encodeURIComponent(book.folder)}/chapters/${ref.chapter}.json`,
+    );
+    payload = response.data as typeof payload;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 404) {
       throw new ScriptureError(404, "Chapter not found.");
@@ -34,7 +67,7 @@ export async function fetchChapter(ref: ChapterRef): Promise<Verse[]> {
 
   const result = chapterData.validate(payload?.data);
   const rows: (Verse & { book: string; chapter: number })[] = result.value;
-  if (result.error || rows.some(row => row.chapter !== ref.chapter || row.book.toLowerCase().replace(/ /g, "") !== ref.book)) {
+  if (result.error || rows.some(row => row.chapter !== ref.chapter || !sameBook(row.book, book.folder))) {
     throw new ScriptureError(502, "Invalid chapter from scripture provider.");
   }
   return rows.map(({ verse, text }) => ({ verse, text })).sort((a, b) => a.verse - b.verse);

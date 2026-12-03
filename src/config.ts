@@ -18,3 +18,20 @@ export const REDIS_HOST = process.env.REDIS_HOST as string;
 export const REDIS_PORT = Number(process.env.REDIS_PORT || 6379);
 export const REDIS_PASSWORD = process.env.REDIS_PASSWORD as string;
 export const SERVICE_ACCOUNT = process.env.SERVICE_ACCOUNT as string;
+
+const positiveInt = (value: string | undefined, fallback: number) => {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+};
+
+// Community voice-overs
+export const AUDIO_STORAGE_DIR = process.env.AUDIO_STORAGE_DIR || "storage/audio";
+export const VOICE_OVER_MAX_BYTES = positiveInt(process.env.VOICE_OVER_MAX_BYTES, 6 * 1024 * 1024);
+export const VOICE_OVER_MAX_SECONDS = positiveInt(process.env.VOICE_OVER_MAX_SECONDS, 30);
+/** Reports from different listeners that send a voice-over to the admin queue ("more than five"). */
+export const VOICE_OVER_FLAG_THRESHOLD = positiveInt(process.env.VOICE_OVER_FLAG_THRESHOLD, 6);
+
+// Book purchases
+/** "sandbox" (development only) or unset. Real providers (App Store / Google Play) plug in here. */
+export const PAYMENT_PROVIDER = process.env.PAYMENT_PROVIDER || "";
+export const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || "";

@@ -25,3 +25,6 @@ postgres-backups/
 .agents/
 .claude/
 skills-lock.json
+
+# uploaded voice-overs (local audio storage)
+storage/
