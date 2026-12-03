@@ -52,9 +52,13 @@ model User {
   email        String   @unique
   passwordHash String   @map("password_hash")
   displayName  String?  @map("display_name")
+  city         String?
+  country      String?
+  churchId     String?  @map("church_id") @db.Uuid
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
+  church        Church?        @relation(fields: [churchId], references: [id])
   refreshTokens RefreshToken[]
   roles         UserRole[]
   voiceOvers    VoiceOver[]       @relation("VoiceOverContributor")
@@ -63,225 +67,18 @@ model User {
   entitlements  BookEntitlement[]
   chapterReads  ChapterRead[]
 
+  @@index([churchId])
   @@map("users")
 }
 
-enum Role {
-  admin
-  moderator
-
-  @@map("role")
-}
-
-/// Grants a user a staff role. Roles are rows rather than a column so one user can hold several.
-model UserRole {
-  userId    String   @map("user_id") @db.Uuid
-  role      Role
+model Church {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
   createdAt DateTime @default(now()) @map("created_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  users User[]
 
-  @@id([userId, role])
-  @@map("user_roles")
-}
-
-enum VoiceOverStatus {
-  active
-  flagged
-  under_review
-  approved
-  removed
-
-  @@map("voice_over_status")
-}
-
-/// One community recording of one verse in one translation.
-///
-/// `live` is true while the recording holds its slots and NULL once it is removed. Postgres treats
-/// NULLs as distinct, so the two unique constraints below apply to live recordings only:
-/// - one live voice-over per verse (version, book, chapter, verse), first come, first served;
-/// - one live voice-over per user per book, in any translation, so at most 66 per user.
-/// A CHECK constraint in the migration ties `live` to `status`.
-model VoiceOver {
-  id          String          @id @default(uuid()) @db.Uuid
-  userId      String          @map("user_id") @db.Uuid
-  version     String
-  bookId      String          @map("book_id")
-  chapter     Int
-  verse       Int
-  live        Boolean?        @default(true)
-  status      VoiceOverStatus @default(active)
-  reportCount Int             @default(0) @map("report_count")
-  audioKey    String          @unique @map("audio_key")
-  mimeType    String          @map("mime_type")
-  sizeBytes   Int             @map("size_bytes")
-  durationMs  Int             @map("duration_ms")
-  createdAt   DateTime        @default(now()) @map("created_at")
-  flaggedAt   DateTime?       @map("flagged_at")
-  removedAt   DateTime?       @map("removed_at")
-
-  user    User               @relation("VoiceOverContributor", fields: [userId], references: [id], onDelete: Restrict)
-  reports VoiceOverReport[]
-  actions ModerationAction[]
-
-  @@unique([version, bookId, chapter, verse, live], map: "voice_overs_one_per_verse")
-  @@unique([userId, bookId, live], map: "voice_overs_one_per_user_book")
-  @@index([version, bookId, chapter])
-  @@index([status])
-  @@map("voice_overs")
-}
-
-enum ReportReason {
-  profanity
-  unclear
-  wrong_verse
-  inappropriate
-  other
-
-  @@map("report_reason")
-}
-
-model VoiceOverReport {
-  id          String       @id @default(uuid()) @db.Uuid
-  voiceOverId String       @map("voice_over_id") @db.Uuid
-  reporterId  String       @map("reporter_id") @db.Uuid
-  reason      ReportReason
-  description String?
-  createdAt   DateTime     @default(now()) @map("created_at")
-
-  voiceOver VoiceOver @relation(fields: [voiceOverId], references: [id], onDelete: Cascade)
-  reporter  User      @relation(fields: [reporterId], references: [id], onDelete: Cascade)
-
-  @@unique([voiceOverId, reporterId], map: "voice_over_reports_one_per_user")
-  @@index([voiceOverId])
-  @@map("voice_over_reports")
-}
-
-enum ModerationActionType {
-  flagged
-  under_review
-  approved
-  removed
-
-  @@map("moderation_action_type")
-}
-
-/// Audit log of moderation: the automatic flag (no actor) and every staff decision.
-model ModerationAction {
-  id          String               @id @default(uuid()) @db.Uuid
-  voiceOverId String               @map("voice_over_id") @db.Uuid
-  actorId     String?              @map("actor_id") @db.Uuid
-  action      ModerationActionType
-  note        String?
-  createdAt   DateTime             @default(now()) @map("created_at")
-
-  voiceOver VoiceOver @relation(fields: [voiceOverId], references: [id], onDelete: Cascade)
-
-  @@index([voiceOverId])
-  @@index([action, createdAt])
-  @@map("moderation_actions")
-}
-
-/// The price of a book for offline download, managed by admins. A book without an active price is
-/// not for sale.
-model BookPrice {
-  bookId      String   @id @map("book_id")
-  amountCents Int      @map("amount_cents")
-  currency    String   @default("USD")
-  active      Boolean  @default(true)
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  @@map("book_prices")
-}
-
-enum PurchaseStatus {
-  pending
-  completed
-  failed
-  cancelled
-  refunded
-  refund_required
-
-  @@map("purchase_status")
-}
-
-/// One payment attempt for a book. The amount is copied from `book_prices` when it is created and
-/// never taken from the client. `openKey` is "<userId>:<bookId>" while the purchase is pending and
-/// NULL afterwards, so a user has at most one pending purchase per book.
-model BookPurchase {
-  id                String         @id @default(uuid()) @db.Uuid
-  userId            String         @map("user_id") @db.Uuid
-  bookId            String         @map("book_id")
-  amountCents       Int            @map("amount_cents")
-  currency          String
-  provider          String
-  providerPaymentId String?        @map("provider_payment_id")
-  status            PurchaseStatus @default(pending)
-  openKey           String?        @unique @map("open_key")
-  createdAt         DateTime       @default(now()) @map("created_at")
-  updatedAt         DateTime       @updatedAt @map("updated_at")
-  completedAt       DateTime?      @map("completed_at")
-
-  user        User             @relation(fields: [userId], references: [id], onDelete: Restrict)
-  entitlement BookEntitlement?
-
-  @@unique([provider, providerPaymentId])
-  @@index([userId, bookId])
-  @@map("book_purchases")
-}
-
-enum EntitlementStatus {
-  active
-  revoked
-
-  @@map("entitlement_status")
-}
-
-/// Ownership of a book: one row per user and book, created by a verified, completed purchase.
-/// Downloads read this; they never create a purchase.
-model BookEntitlement {
-  id         String            @id @default(uuid()) @db.Uuid
-  userId     String            @map("user_id") @db.Uuid
-  bookId     String            @map("book_id")
-  purchaseId String            @unique @map("purchase_id") @db.Uuid
-  status     EntitlementStatus @default(active)
-  grantedAt  DateTime          @default(now()) @map("granted_at")
-  revokedAt  DateTime?         @map("revoked_at")
-
-  user     User         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  purchase BookPurchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
-
-  @@unique([userId, bookId], map: "book_entitlements_one_per_user_book")
-  @@map("book_entitlements")
-}
-
-/// Payment-provider events already processed, so a repeated webhook is a no-op.
-model PaymentEvent {
-  id         String   @id @default(uuid()) @db.Uuid
-  provider   String
-  eventId    String   @map("event_id")
-  purchaseId String?  @map("purchase_id") @db.Uuid
-  status     String
-  receivedAt DateTime @default(now()) @map("received_at")
-
-  @@unique([provider, eventId])
-  @@map("payment_events")
-}
-
-/// A chapter a reader marked as read, in one translation (chapter numbers differ between
-/// translations: German Joel has four). Reading is separate from voicing: it is the reader's own
-/// progress, counted per book as chapters read of its chapters.
-model ChapterRead {
-  userId  String   @map("user_id") @db.Uuid
-  version String
-  bookId  String   @map("book_id")
-  chapter Int
-  readAt  DateTime @default(now()) @map("read_at")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@id([userId, version, bookId, chapter])
-  @@map("chapter_reads")
+  @@map("churches")
 }
 
 model RefreshToken {
