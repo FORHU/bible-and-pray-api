@@ -6,7 +6,7 @@ const spec = swaggerJsdoc({
     info: {
       title: "BibleNPrayer API",
       version: "1.0.0",
-      description: "Email/password auth (JWT access tokens, rotating refresh tokens) and the todos resource.",
+      description: "Email/password auth (JWT access tokens, rotating refresh tokens), user profiles, and the todos resource.",
     },
     servers: [{ url: "/api" }],
     components: {
@@ -24,6 +24,16 @@ const spec = swaggerJsdoc({
             id: { type: "string", format: "uuid" },
             email: { type: "string", format: "email" },
             displayName: { type: "string", nullable: true },
+            city: { type: "string", nullable: true },
+            country: { type: "string", nullable: true },
+            church: {
+              type: "object",
+              nullable: true,
+              properties: {
+                id: { type: "string", format: "uuid" },
+                name: { type: "string" },
+              },
+            },
             createdAt: { type: "string", format: "date-time" },
             updatedAt: { type: "string", format: "date-time" },
           },
