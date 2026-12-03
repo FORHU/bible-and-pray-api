@@ -16,7 +16,7 @@ describe("Bible translations", () => {
     const res = await request(appWith()).get("/api/v1/bible/versions").expect(200);
     // KJV is left out: its wldeh data repeats every chapter and splices footnotes into verses.
     expect(res.body.map((v: { id: string }) => v.id)).to.deep.equal(["en-asv", "de-tkw"]);
-    expect(res.body[0]).to.include({ language: "English", languageCode: "en", abbreviation: "ASV" });
+    expect(res.body[0]).to.include({ language: "English", languageCode: "en", abbreviation: "ASV", textDirection: "ltr" });
     expect(res.body[1]).to.include({ language: "Deutsch", languageCode: "de" });
     expect(res.body[0]).to.not.have.property("books");
   });

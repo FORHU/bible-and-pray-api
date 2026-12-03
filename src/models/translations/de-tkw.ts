@@ -33,6 +33,7 @@ export default defineTranslation(
     abbreviation: "TKW",
     language: "Deutsch",
     languageCode: "de",
+    textDirection: "ltr",
     attribution: "Public domain. Source: wldeh/bible-api.",
   },
   canonicalBooks.map((book, index): BookRow => {

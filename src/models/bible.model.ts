@@ -11,12 +11,17 @@ export const revision = "1d6987e268fcadb1e96ceb487e3d365a5e837f4a";
 /** A book as one translation has it: localized name, provider folder and its own chapter count. */
 export type TranslationBook = CanonicalBook & { folder: string };
 
+/** Which way a translation's text runs. */
+export type TextDirection = "ltr" | "rtl";
+
 export type Translation = {
   id: string;
   name: string;
   abbreviation: string;
   language: string;
   languageCode: string;
+  /** "rtl" for Arabic and Kurdish. */
+  textDirection: TextDirection;
   attribution: string;
   books: TranslationBook[];
 };

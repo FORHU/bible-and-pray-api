@@ -9,6 +9,7 @@ export default defineTranslation(
     abbreviation: "ASV",
     language: "English",
     languageCode: "en",
+    textDirection: "ltr",
     attribution: "Public domain. Source: wldeh/bible-api.",
   },
   canonicalBooks.map((book): BookRow => [book.id, book.id, book.name, book.chapters]),
