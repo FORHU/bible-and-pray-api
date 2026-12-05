@@ -326,4 +326,9 @@
  *       200: { description: "{ status }" }
  *       404: { description: Sandbox not enabled, or not your payment. }
  */
-export {};
+
+// A real exported value, not `export {}`: TypeScript erases `export {}` completely, and the block
+// above is its leading comment, so both vanish from dist/ and the compiled build serves an
+// incomplete specification (this dropped all 20 Bible-module paths). test/scripture-docs.spec.ts
+// pins the compiled path count, so reverting this will fail the suite rather than fail silently.
+export const bibleModuleOpenApiDocumented = true;

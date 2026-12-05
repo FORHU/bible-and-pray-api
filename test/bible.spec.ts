@@ -4,7 +4,6 @@ import { describe, it } from "mocha";
 import request from "supertest";
 import { ChapterRef, ScriptureError, Verse } from "../src/models/bible.model";
 import { createBibleRouter } from "../src/routes/bible.route";
-import docs from "../src/routes/bible-docs.route";
 import { createChapterReader } from "../src/services/bible.service";
 
 const ref = { version: "en-asv", book: "psalms", chapter: 23 };
@@ -22,7 +21,6 @@ function storage() {
 function appWith(read: ReturnType<typeof createChapterReader>) {
   const app = express();
   app.use("/api/v1/bible", createBibleRouter(read));
-  app.use("/api", docs);
   return app;
 }
 
@@ -82,14 +80,5 @@ describe("Bible API", () => {
     await request(app).get(path.replace("23", "151")).expect(404);
     await request(app).get(`${path}/verses/0`).expect(400);
     await request(app).get(path.replace("23", "abc")).expect(400);
-  });
-
-  it("serves the OpenAPI contract, Swagger UI, and its local scripts", async () => {
-    const app = appWith(async () => verses);
-    const spec = await request(app).get("/api/openapi.json").expect(200);
-    expect(Object.keys(spec.body.paths)).to.have.length(4);
-    await request(app).get("/api/docs").expect(200, /swagger-ui-bundle/);
-    await request(app).get("/api/docs/init.js").expect(200, /openapi.json/);
-    await request(app).get("/api/docs/swagger-ui-bundle.js").expect(200);
   });
 });

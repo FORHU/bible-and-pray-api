@@ -2,7 +2,6 @@ import express from "express";
 import authRouter from "./auth.route";
 import todoRouter from "./todo.route";
 import { createBibleRouter } from "./bible.route";
-import bibleDocs from "./bible-docs.route";
 import { createAdminRouter } from "./admin.route";
 import { createPaymentsRouter } from "./payments.route";
 import { createReadingRouter } from "./reading.route";
@@ -41,6 +40,5 @@ router.use("/v1", createReadingRouter());
 router.use("/v1/admin", createAdminRouter());
 router.use("/v1/store", createStoreRouter());
 router.use("/v1/payments", createPaymentsRouter());
-router.use(bibleDocs);
 
 export default router;

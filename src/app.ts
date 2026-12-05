@@ -43,6 +43,10 @@ app.disable("x-powered-by");
 app.use("/api/docs", swaggerUi.serve as unknown as express.RequestHandler, swaggerUi.setup(swaggerSpec) as unknown as express.RequestHandler);
 app.get("/api/docs.json", (_, res) => res.json(swaggerSpec));
 
+// Compatibility alias. The scripture routes used to be documented in a second, separate
+// specification served here; this is the same object as /api/docs.json, so the two cannot drift.
+app.get("/api/openapi.json", (_, res) => res.json(swaggerSpec));
+
 // Use router for routing
 app.use("/api", router);
 
