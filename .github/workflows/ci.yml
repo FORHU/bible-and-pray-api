@@ -62,10 +62,18 @@ jobs:
 
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        # v5 runs on Node 24 (runner >= 2.327.1), which clears the Node 20 deprecation notice.
+        uses: actions/checkout@v5
+        with:
+          # Nothing after this step needs git credentials: no push, no tag, no dependency
+          # installed from a git URL and no submodule, so the token is not left in .git/config.
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        # v5 also runs on Node 24. Its automatic packageManager-based caching sits in an
+        # else-if behind an explicit `cache`, so the line below still decides, and it still
+        # resolves through the runner's preinstalled Yarn - before `corepack enable` runs.
+        uses: actions/setup-node@v5
         with:
           # mocha 12 needs ^20.19.0 || >=22.12.0; prisma needs >=18.18.
           node-version: 22
@@ -124,13 +132,31 @@ jobs:
           test_status=${PIPESTATUS[0]}
           set -e
 
+          # Mocha's own status is settled first, so nothing below can mask a failing suite.
           if [ "$test_status" -ne 0 ]; then
             echo "::error::The test suite failed (mocha exited ${test_status})."
             exit "$test_status"
           fi
 
-          if grep -qE '^[[:space:]]*[1-9][0-9]*[[:space:]]+pending' test-output.txt; then
-            echo "::error::Database-backed suites were skipped. TEST_DATABASE_URL is misconfigured, so the guard reported them as pending."
+          # Mocha colours its output when CI is set, so the escapes come off before the summary
+          # is read: anchored on raw output these patterns would stop matching the moment the
+          # epilogue gained a colour, and the gate would silently never fire again.
+          #
+          # Held in a variable, and matched with here-strings rather than a pipeline, because
+          # `sed file | grep -q` can report 141 under pipefail: grep -q exits on the first
+          # match and SIGPIPEs sed, which would read back as 'no pending tests found'.
+          summary="$(sed -r 's/\x1b\[[0-9;]*m//g' test-output.txt)"
+
+          # A green run that verified nothing is not a pass: mocha exits 0 when its glob
+          # matches no spec file, and prints "0 passing". The summary has to exist and count
+          # at least one passing test before the pending check below means anything.
+          if ! grep -qE '^[[:space:]]*[1-9][0-9]*[[:space:]]+passing' <<< "$summary"; then
+            echo "::error::No mocha summary with a nonzero passing count: the suite verified nothing."
+            exit 1
+          fi
+
+          if grep -qE '^[[:space:]]*[1-9][0-9]*[[:space:]]+pending' <<< "$summary"; then
+            echo "::error::Mocha reported pending tests. The database-backed suites were skipped, so TEST_DATABASE_URL is misconfigured."
             exit 1
           fi
 
