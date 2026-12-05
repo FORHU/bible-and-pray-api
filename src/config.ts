@@ -1,4 +1,5 @@
 import * as dotenv from "dotenv";
+import { DEFAULT_ACCESS_TOKEN_EXPIRY, DEFAULT_REFRESH_TOKEN_EXPIRY } from "./utils/environment";
 dotenv.config();
 
 export const DATABASE_URL = (process.env.DATABASE_URL || "postgresql://postgres:postgres@localhost:5432/bible_and_pray?schema=public") as string;
@@ -12,8 +13,12 @@ export const MAILER_EMAIL = process.env.MAILER_EMAIL as string;
 export const MAILER_PASSWORD = process.env.MAILER_PASSWORD as string;
 export const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET as string;
 export const REFRESH_TOKEN_SECRET = process.env.REFRESH_TOKEN_SECRET as string;
-export const ACCESS_TOKEN_EXPIRY = process.env.ACCESS_TOKEN_EXPIRY as string;
-export const REFRESH_TOKEN_EXPIRY = process.env.REFRESH_TOKEN_EXPIRY as string;
+// Defaulted rather than cast. Unset, these reached their users as undefined: `jwt.sign` rejects an
+// undefined `expiresIn` outright, so every login answered 500, and parseDurationToMs threw
+// "Invalid duration: undefined" when a refresh token's expiry was computed. A value that is set but
+// unparseable still fails there, which is why validateEnvironment checks it before anything starts.
+export const ACCESS_TOKEN_EXPIRY = process.env.ACCESS_TOKEN_EXPIRY || DEFAULT_ACCESS_TOKEN_EXPIRY;
+export const REFRESH_TOKEN_EXPIRY = process.env.REFRESH_TOKEN_EXPIRY || DEFAULT_REFRESH_TOKEN_EXPIRY;
 export const REDIS_HOST = process.env.REDIS_HOST as string;
 export const REDIS_PORT = Number(process.env.REDIS_PORT || 6379);
 export const REDIS_PASSWORD = process.env.REDIS_PASSWORD as string;
