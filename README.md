@@ -160,7 +160,9 @@ Copy-Item .env.example .env
 - `PAYMENT_PROVIDER` — `sandbox` for a fake provider in development (refused in production). Unset:
   book purchases answer 503.
 - `PAYMENT_WEBHOOK_SECRET` — signs sandbox webhooks.
-- `TEST_DATABASE_URL` — a disposable database for the database-backed tests (see Testing).
+- `TEST_DATABASE_URL` — a separate, disposable database for the database-backed tests. Its tables
+  are emptied before every test and the target is validated first, so it can never be the
+  development database (see Testing).
 
 ## Running the Project
 
@@ -413,13 +415,65 @@ Tests use Mocha, Chai and Supertest:
 yarn test
 ```
 
-The voice-over, moderation and store suites run against a real PostgreSQL database, because the
-rules they cover are database constraints (including concurrent uploads and reports). They are
-skipped unless `TEST_DATABASE_URL` points at a disposable database with the migrations applied.
-Its tables are emptied before every test, so never point it at real data:
+`DATABASE_URL` is the database you develop against, and `yarn test` never writes to it.
+
+Most suites need no database at all. The voice-over, moderation, store and reading suites, plus the
+auth API integration suite, do run against a real PostgreSQL database, because the rules they cover
+are database constraints (including concurrent uploads and reports). Those suites are reported as
+**pending** unless `TEST_DATABASE_URL` points at a separate, disposable database with the
+migrations applied.
+
+### Configuring the test database
+
+Create the database once, apply the migrations to it, then run the suite:
 
 ```bash
-docker exec bible-and-pray-postgres psql -U bible_and_pray -d bible_and_pray -c "create database bible_and_pray_test"
-DATABASE_URL="postgresql://…/bible_and_pray_test?schema=public" yarn prisma:deploy
-TEST_DATABASE_URL="postgresql://…/bible_and_pray_test?schema=public" yarn test
+# 1. Start PostgreSQL (see "Local PostgreSQL with Docker Desktop" above).
+docker compose up -d postgres
+
+# 2. Create the disposable test database next to the development one.
+docker exec bible-and-pray-postgres psql -U bible_and_pray -d bible_and_pray   -c "CREATE DATABASE bible_and_pray_test"
+
+# 3. Apply the checked-in migrations to it (this touches only the test database).
+DATABASE_URL="postgresql://bible_and_pray:<password>@localhost:<port>/bible_and_pray_test?schema=public"   yarn prisma:deploy
+
+# 4. Run the full suite against it.
+TEST_DATABASE_URL="postgresql://bible_and_pray:<password>@localhost:<port>/bible_and_pray_test?schema=public"   yarn test
 ```
+
+Use the password and host port from your own `.env` (`POSTGRES_PASSWORD` and `POSTGRES_PORT`).
+Setting `TEST_DATABASE_URL` in `.env` works too, and keeps it out of your shell history:
+`test/setup.ts` loads `.env` before it checks the target. A value exported in the shell wins over
+`.env`, so you can still redirect a single run from the command line.
+
+### Test cleanup empties the test database
+
+`test/helpers/db.ts` runs `TRUNCATE "chapter_reads", … , "users" CASCADE` before **every**
+database-backed test. Everything in the configured test database is deleted repeatedly, so it must
+never hold data you want to keep.
+
+Because that is destructive, `test/helpers/test-database.ts` validates the target from its parsed
+URL — scheme, host, port and database name — before anything connects, and stops the run when:
+
+| Condition | Why |
+| --------- | --- |
+| The database name does not carry `test` as a word | An unmarked database is not opted in. `bible_and_pray` is refused; `bible_and_pray_test` is accepted. `latest` and `testing` are not the word `test` |
+| The name reads as a real environment | `prod`, `production`, `live`, `staging`, `release`, `backup` and `main` are refused even alongside `test` |
+| It is the same host, port and database as `DATABASE_URL` (from the shell or `.env`) | Local aliases (`localhost`, `127.0.0.1`, `::1`) and the default port are normalised first, so the two cannot be made to look different |
+| `NODE_ENV` is `production` | These suites must never run against a production environment |
+| `DATABASE_URL` cannot be parsed | The two databases cannot then be shown to differ |
+
+A refusal fails the run with the reason; the suites never quietly fall back to `DATABASE_URL`.
+With `DATABASE_URL` set nowhere at all, the comparison uses the same fallback `src/config.ts`
+applies at runtime, so an unset variable cannot hide the development database either.
+
+`test/test-database.spec.ts` covers the rules and `test/setup-env.spec.ts` covers the load order
+that makes them see the right values; neither needs a database.
+
+### Commands
+
+| Task | Command |
+| ---- | ------- |
+| Every suite that needs no database | `yarn test` |
+| Everything, database-backed suites included | `TEST_DATABASE_URL="…/bible_and_pray_test?schema=public" yarn test` |
+| Just the safety rules | `npx mocha --require ts-node/register --require ./test/setup.ts test/test-database.spec.ts` |

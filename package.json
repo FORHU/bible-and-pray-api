@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "nodemon --watch *.ts --exec ts-node --files ./src/server.ts",
     "lint": "eslint src/**/*.ts --fix",
-    "test": "mocha --require ts-node/register \"test/**/*.spec.ts\"",
+    "test": "mocha --require ts-node/register --require ./test/setup.ts \"test/**/*.spec.ts\"",
     "build": "prisma generate && tsc",
     "start": "node ./dist/server.js",
     "prisma:generate": "prisma generate",
