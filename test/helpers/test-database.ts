@@ -46,8 +46,14 @@ const LOCAL_ALIASES = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1
 /** A database counts as disposable only when its name carries "test" as a whole word. */
 const DISPOSABLE_NAME = /(?:^|[_-])test(?:[_-]|$)/i;
 
-/** Names that must never be emptied, even when they also say "test". */
-const PROTECTED_NAME = /prod|production|live|staging|release|backup|main/i;
+/**
+ * Names that must never be emptied, even when they also say "test".
+ *
+ * Matched as whole words, separated by start/end or _ -, exactly like DISPOSABLE_NAME above.
+ * A plain substring match refused ordinary names for the letters inside them: "domain_test"
+ * for "main", "delivery_test" and "olive_test" for "live", "prerelease_test" for "release".
+ */
+const PROTECTED_NAME = /(?:^|[_-])(prod|production|live|staging|release|backup|main)(?:[_-]|$)/i;
 
 /** A test database that is missing, unreadable or unsafe to empty. */
 export class UnsafeTestDatabaseError extends Error {

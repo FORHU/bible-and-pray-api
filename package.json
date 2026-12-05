@@ -3,9 +3,14 @@
   "version": "1.0.0",
   "main": "server.js",
   "license": "MIT",
+  "packageManager": "yarn@1.22.22",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "dev": "nodemon --watch *.ts --exec ts-node --files ./src/server.ts",
-    "lint": "eslint src/**/*.ts --fix",
+    "lint": "eslint \"src/**/*.ts\" \"test/**/*.ts\"",
+    "lint:fix": "eslint \"src/**/*.ts\" \"test/**/*.ts\" --fix",
     "test": "mocha --require ts-node/register --require ./test/setup.ts \"test/**/*.spec.ts\"",
     "build": "prisma generate && tsc",
     "start": "node ./dist/server.js",

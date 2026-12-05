@@ -17,6 +17,9 @@ postgres-backups/
 # logs
 *.log
 
+# captured test output; the CI pending-count gate writes it, and so does reproducing that gate
+test-output.txt
+
 # editor / os
 .DS_Store
 .idea/

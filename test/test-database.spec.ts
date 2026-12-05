@@ -112,6 +112,28 @@ describe("decideTestDatabase", () => {
     }
   });
 
+  it("refuses every protected word on its own and alongside test", () => {
+    const protectedNames = [
+      "prod_test", "production_test", "live_test", "staging_test", "release_test", "backup_test", "main_test",
+      "test_prod", "test-live", "test_main", "prod-test", "test_release",
+    ];
+    for (const name of protectedNames) {
+      const decision = decide(`postgresql://u:p@localhost:55432/${name}`);
+      expect(decision.mode, name).to.equal("refuse");
+      if (decision.mode !== "refuse") throw new Error("expected refuse");
+      expect(decision.reason, name).to.match(/reads as a real environment/);
+    }
+  });
+
+  it("does not mistake a protected word hidden inside an ordinary name", () => {
+    // Each of these contains the letters of a protected word ("main" in domain, "live" in
+    // delivery and olive, "release" in prerelease) but none of them names a real environment.
+    for (const name of ["bible_and_pray_test", "domain_test", "delivery_test", "olive_test", "prerelease_test", "maintenance_test"]) {
+      const decision = decide(`postgresql://u:p@localhost:55432/${name}`);
+      expect(decision.mode, name).to.equal("run");
+    }
+  });
+
   it("is not fooled by the word test appearing outside the database name", () => {
     // Host and query string both say "test"; the database is "app", so it stays refused.
     const decision = decide("postgresql://u:p@prod.example.com/app?options=test&application_name=test");
