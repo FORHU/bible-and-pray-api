@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    branches: [staging, main]
+  pull_request:
+    branches: [staging, main]
+
+# The job only reads the repository. Nothing in it publishes, comments, tags or deploys, so the
+# token needs no write scope.
+permissions:
+  contents: read
+
+# A newer commit on the same pull request supersedes the older run. Pushes to the shared
+# branches are never cancelled, so staging and main keep a complete signal.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Validate, typecheck, lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Each job gets its own ephemeral PostgreSQL. Nothing here can reach a developer's
+    # database: locally PostgreSQL is published on 55432, this one on 5432 inside the job.
+    services:
+      postgres:
+        # Pinned to the image docker-compose.yml uses for local development.
+        image: postgres:16.16-alpine3.24
+        env:
+          POSTGRES_DB: bible_and_pray_test
+          POSTGRES_USER: bible_and_pray
+          # Throwaway credential for a container that is destroyed with the job.
+          # Never a real secret, and deliberately not a GitHub secret.
+          POSTGRES_PASSWORD: ci-postgres-password
+        ports:
+          - 5432:5432
+        # No step runs until PostgreSQL actually accepts connections.
+        options: >-
+          --health-cmd "pg_isready -U bible_and_pray -d bible_and_pray_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+          --health-start-period 10s
+
+    env:
+      NODE_ENV: test
+      # The maintenance database: a real, parseable target that is NOT the test database, so
+      # the guard in test/helpers/test-database.ts makes a genuine comparison instead of
+      # trivially passing. test/setup.ts redirects this to TEST_DATABASE_URL before anything
+      # connects, so the app under test can only ever reach the disposable database.
+      DATABASE_URL: postgresql://bible_and_pray:ci-postgres-password@localhost:5432/postgres?schema=public
+      TEST_DATABASE_URL: postgresql://bible_and_pray:ci-postgres-password@localhost:5432/bible_and_pray_test?schema=public
+      # Required by the auth suites. Throwaway CI-only values; no .env file exists in CI.
+      ACCESS_TOKEN_SECRET: ci-access-token-secret
+      REFRESH_TOKEN_SECRET: ci-refresh-token-secret
+      ACCESS_TOKEN_EXPIRY: 15m
+      REFRESH_TOKEN_EXPIRY: 30d
+      SECRET_KEY: ci-service-secret
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # mocha 12 needs ^20.19.0 || >=22.12.0; prisma needs >=18.18.
+          node-version: 22
+          cache: yarn
+
+      - name: Enable Corepack
+        # package.json pins packageManager to yarn@1.22.22, matching the v1 yarn.lock.
+        run: corepack enable
+
+      - name: Install dependencies
+        # Yarn 1 syntax (--immutable is Yarn 2+). postinstall runs `prisma generate`, so the
+        # client types exist from here on; the explicit step below keeps that dependency visible.
+        run: yarn install --frozen-lockfile
+
+      - name: Validate the Prisma schema
+        run: npx prisma validate
+
+      - name: Generate the Prisma Client
+        # Must precede both typecheck steps: a stale client produces type errors across the
+        # repositories and services.
+        run: npx prisma generate
+
+      - name: Apply migrations to the test database
+        # migrate deploy only applies the checked-in migrations. Never migrate dev, db push
+        # or any reset command.
+        run: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+
+      - name: Confirm migration status
+        run: npx prisma migrate status
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+
+      - name: Typecheck the application
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: Typecheck the tests
+        run: npx tsc --noEmit -p tsconfig.test.json
+
+      - name: Lint
+        # Non-mutating: `lint` has no --fix (that is `lint:fix`). Fails on errors, not warnings.
+        run: yarn lint
+
+      - name: Run the test suite
+        shell: bash
+        # The suite runs ONCE. Mocha reports a misconfigured test database as pending rather
+        # than failing, which would let a silent regression through, so a nonzero pending count
+        # fails the job too. errexit is lifted only around the pipeline so that mocha's own
+        # status can be read from PIPESTATUS before anything overwrites it; tee never becomes
+        # the status that is reported.
+        run: |
+          set -o pipefail
+          set +e
+          yarn test 2>&1 | tee test-output.txt
+          test_status=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$test_status" -ne 0 ]; then
+            echo "::error::The test suite failed (mocha exited ${test_status})."
+            exit "$test_status"
+          fi
+
+          if grep -qE '^[[:space:]]*[1-9][0-9]*[[:space:]]+pending' test-output.txt; then
+            echo "::error::Database-backed suites were skipped. TEST_DATABASE_URL is misconfigured, so the guard reported them as pending."
+            exit 1
+          fi
+
+          exit 0
