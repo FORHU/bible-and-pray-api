@@ -66,6 +66,8 @@ model User {
   purchases     BookPurchase[]
   entitlements  BookEntitlement[]
   chapterReads  ChapterRead[]
+  prayerRequests PrayerRequest[] @relation("PrayerRequestOwner")
+  prayerParticipants PrayerParticipant[] @relation("PrayerParticipantAccount")
 
   @@index([churchId])
   @@map("users")
@@ -154,6 +156,74 @@ enum ReportReason {
   other
 
   @@map("report_reason")
+}
+
+/// R1 supports written prayer threads only. Voice is added with its own audio model in R2.
+enum PrayerRequestKind {
+  text
+
+  @@map("prayer_request_kind")
+}
+
+/// A 24-hour PrayerRound is active while it can appear on the Prayer Wall.
+enum PrayerRoundStatus {
+  active
+  expired
+
+  @@map("prayer_round_status")
+}
+
+/// A durable prayer thread created by a signed-in owner. Its text remains after a 24-hour round
+/// ends; anonymity changes presentation only, never ownership or accountability.
+model PrayerRequest {
+  id        String            @id @default(uuid()) @db.Uuid
+  ownerId   String            @map("owner_id") @db.Uuid
+  title     String
+  category  String
+  kind      PrayerRequestKind @default(text)
+  text      String
+  anonymous Boolean           @default(false)
+  createdAt DateTime          @default(now()) @map("created_at")
+  updatedAt DateTime          @updatedAt @map("updated_at")
+
+  owner  User          @relation("PrayerRequestOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  rounds PrayerRound[]
+  participants PrayerParticipant[]
+
+  @@index([ownerId, createdAt])
+  @@map("prayer_requests")
+}
+
+/// One time-limited session on a durable PrayerRequest. R1 creates only round one; later
+/// Pray Again work may add another row without changing the thread or losing its history.
+model PrayerRound {
+  id        String            @id @default(uuid()) @db.Uuid
+  requestId String            @map("request_id") @db.Uuid
+  number    Int               @map("number")
+  startedAt DateTime          @default(now()) @map("started_at")
+  expiresAt DateTime          @map("expires_at")
+  status    PrayerRoundStatus @default(active)
+
+  request PrayerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, number], map: "prayer_rounds_one_number_per_request")
+  @@index([status, expiresAt])
+  @@map("prayer_rounds")
+}
+
+/// One account's durable participation in a request, shared across all of its rounds.
+model PrayerParticipant {
+  id        String   @id @default(uuid()) @db.Uuid
+  requestId String   @map("request_id") @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  request PrayerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  account User          @relation("PrayerParticipantAccount", fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([requestId, accountId], map: "prayer_participants_one_per_request_account")
+  @@index([accountId])
+  @@map("prayer_participants")
 }
 
 model VoiceOverReport {

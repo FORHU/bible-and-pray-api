@@ -19,7 +19,7 @@ export { testDatabaseUrl } from "./test-database";
 
 /** Emptied before every test, children before parents. */
 const TRUNCATE = `TRUNCATE "chapter_reads", "payment_events", "book_entitlements", "book_purchases", "moderation_actions",
-         "voice_over_reports", "voice_overs", "user_roles", "refresh_tokens", "users" CASCADE`;
+         "voice_over_reports", "voice_overs", "prayer_rounds", "prayer_requests", "user_roles", "refresh_tokens", "users" CASCADE`;
 
 export function describeDb(title: string, body: (ctx: { db: () => PrismaClient }) => void) {
   const decision = testDatabaseDecision;

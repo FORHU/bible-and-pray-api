@@ -1,13 +1,14 @@
 import { Response } from "express";
 import Joi from "joi";
 import { ScriptureError } from "../models/bible.model";
+import { PrayerRequestError } from "../models/prayer-request.model";
 import { StoreError } from "../models/store.model";
 import { VoiceOverError } from "../models/voice-over.model";
 import logger from "./logger";
 
 /** Sends a broken business rule as `{message, code}` with its status; anything else as a 500. */
 export function sendError(res: Response, error: unknown) {
-  if (error instanceof VoiceOverError || error instanceof StoreError) {
+  if (error instanceof VoiceOverError || error instanceof StoreError || error instanceof PrayerRequestError) {
     return res.status(error.status).json({ message: error.message, code: error.code });
   }
   if (error instanceof ScriptureError) return res.status(error.status).json({ message: error.message });
