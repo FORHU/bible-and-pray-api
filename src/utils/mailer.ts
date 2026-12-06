@@ -12,8 +12,6 @@ export async function sendEmail({ to, subject, text, html }: { to: string; subje
     },
   });
 
-  console.log(MAILER_EMAIL, MAILER_PASSWORD, MAILER_TRANSPORT_HOST, MAILER_TRANSPORT_PORT);
-
   const mailOptions: SendMailOptions = {
     from: `Seven 365 <${MAILER_EMAIL}>`,
     to,

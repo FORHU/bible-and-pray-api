@@ -438,4 +438,45 @@ These are called out individually above; collected here as the single checklist 
 
 ---
 
+## 11. Deferred decisions (Release A)
+
+Recorded here so they are tracked rather than rediscovered. Neither is implemented: Release A adds no
+endpoint, no migration, no curated data and no mobile change for either.
+
+### 11.1 Verse of the Day — deferred `[DEFERRED, owner decision recorded]`
+
+The mobile client currently computes the verse of the day itself: `ApiBibleRepository.fetchVerseOfTheDay`
+returns a hardcoded Psalm 23:1, fetches that chapter through the real scripture routes, and attaches
+whatever voice-over the verse has. Only the *choice of verse* is fabricated; the voice-over half is live.
+
+Future implementation should pick the verse **deterministically from an owner-approved curated reference
+list, keyed on the UTC date**. Deterministic selection needs no table, no scheduled job and no per-user
+state, and gives every replica the same answer. A curated list keeps the day's verse pastorally
+appropriate, which selection across the whole canon would not.
+
+Not in Release A: no endpoint, no curated reference list, no migration, no mobile change. Supersedes the
+open question in §10.13. `BibleStore` already wraps the call in `_optional(...)`, so an endpoint can be
+adopted later without breaking the home screen.
+
+### 11.2 Church standings — deferred `[DEFERRED, owner decision recorded]`
+
+`fetchChurchRace` returns `MockBibleData.churchRace` in live API mode, so a signed-in user sees three
+invented churches on the home screen with one marked as theirs. The monthly metric itself is computable
+from existing tables (`voice_overs` joined through `users.church_id`, filtered `live = true` and on the
+current month), but two things block a real endpoint:
+
+- `Church` holds only `id`, `name` and `created_at`. `ChurchStanding` expects a city, and there is no
+  column for one; users carry `city`, churches do not.
+- Churches are unverified free text. `ChurchRepo.findOrCreateByName` creates one from any profile string
+  up to 150 characters, deduplicating only on exact case-insensitive match, so a public ranked leaderboard
+  would surface typo-duplicates and unmoderated names.
+
+Not in Release A: no backend endpoint and no database change. See §4.9, which this record qualifies.
+
+**Mobile follow-up (separate repository, not part of Release A):** hide `ChurchRacePanel`
+(`lib/features/home/components/progress_panels.dart`) when the app is in live API mode, and keep it in
+mock/demo mode. `MockBibleData.churchRace` and all sample recordings stay as they are.
+
+---
+
 *Compiled by inspecting the BibleNPrayer V3 artifact's full source (HTML/CSS/JS) and this repository's existing `template-api-node` skeleton (Prisma schema, package.json, routing, and auth middleware) directly — not from the artifact's home screen alone, and not from invented business rules.*
