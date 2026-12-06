@@ -1,4 +1,5 @@
 import { PrismaClient, ReportReason } from "@prisma/client";
+import { S3Client } from "@aws-sdk/client-s3";
 import {
   AUDIO_STORAGE_DIR,
   VOICE_OVER_FLAG_THRESHOLD,
@@ -19,6 +20,7 @@ import { InvalidAudioError, inspectAudio } from "../utils/audio.util";
 import { getPrisma } from "../utils/prisma";
 import { isUniqueViolation } from "../utils/prisma-errors";
 import { AudioStorage, LocalAudioStorage } from "./audio-storage.service";
+import { S3AudioStorage, VerseUpload } from "./s3-audio-storage.service";
 import { readChapter as defaultReadChapter } from "./bible.service";
 
 export type VoiceOverLimits = { maxBytes: number; minMs: number; maxMs: number };
@@ -91,33 +93,67 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
     if (!verses.some(v => v.verse === ref.verse)) throw VoiceOverErrors.verseNotFound();
   }
 
+  async function checkAvailable(ref: VerseUpload) {
+    await checkVerse(ref);
+    if (await repo().liveInBook(ref.userId, ref.book)) throw VoiceOverErrors.bookLimit();
+    if (await repo().liveAtVerse({ version: ref.version, bookId: ref.book, chapter: ref.chapter, verse: ref.verse })) throw VoiceOverErrors.verseTaken();
+  }
+
+  async function submit(input: VerseUpload & { audio: Buffer }, id?: string) {
+    const { userId, version, book, chapter, verse, audio } = input;
+    if (!findTranslationBook(version, book)) throw VoiceOverErrors.verseNotFound();
+    const info = checkAudio(audio);
+    await checkAvailable(input);
+    const position = { version, bookId: book, chapter, verse };
+
+    const audioKey = await storage.save(audio, info.format);
+    try {
+      const row = await repo().create({
+        id,
+        userId,
+        ...position,
+        audioKey,
+        mimeType: info.mimeType,
+        sizeBytes: audio.length,
+        durationMs: info.durationMs,
+      });
+      return view(row, userId);
+    } catch (error) {
+      await storage.remove(audioKey).catch(() => undefined);
+      if (!isUniqueViolation(error)) throw error;
+      // Someone got there first: say which rule it was.
+      throw (await repo().liveInBook(userId, book)) ? VoiceOverErrors.bookLimit() : VoiceOverErrors.verseTaken();
+    }
+  }
+
   return {
-    async submit(input: { userId: string; version: string; book: string; chapter: number; verse: number; audio: Buffer }) {
-      const { userId, version, book, chapter, verse, audio } = input;
-      if (!findTranslationBook(version, book)) throw VoiceOverErrors.verseNotFound();
-      const info = checkAudio(audio);
-      await checkVerse({ version, book, chapter, verse });
+    submit,
+    async prepare(ref: VerseUpload) {
+      if (!(storage instanceof S3AudioStorage)) return { method: "api" };
+      await checkAvailable(ref);
+      return storage.prepare(ref, limits.maxBytes);
+    },
 
-      const position = { version, bookId: book, chapter, verse };
-      if (await repo().liveInBook(userId, book)) throw VoiceOverErrors.bookLimit();
-      if (await repo().liveAtVerse(position)) throw VoiceOverErrors.verseTaken();
-
-      const audioKey = await storage.save(audio, info.format);
+    async complete(ref: VerseUpload, uploadId: string) {
+      if (!(storage instanceof S3AudioStorage) || !findTranslationBook(ref.version, ref.book)) {
+        throw VoiceOverErrors.invalidAudio("Unknown upload.");
+      }
+      const completed = async () => {
+        const row = await repo().find(uploadId);
+        if (row?.live && row.userId === ref.userId && row.version === ref.version && row.bookId === ref.book
+          && row.chapter === ref.chapter && row.verse === ref.verse) return view(row, ref.userId);
+      };
+      const existing = await completed();
+      if (existing) return existing;
       try {
-        const row = await repo().create({
-          userId,
-          ...position,
-          audioKey,
-          mimeType: info.mimeType,
-          sizeBytes: audio.length,
-          durationMs: info.durationMs,
-        });
-        return view(row, userId);
+        const audio = await storage.readPending(ref, uploadId, limits.maxBytes);
+        const recording = await submit({ ...ref, audio }, uploadId);
+        await storage.discardPending(ref, uploadId).catch(() => undefined);
+        return recording;
       } catch (error) {
-        await storage.remove(audioKey).catch(() => undefined);
-        if (!isUniqueViolation(error)) throw error;
-        // Someone got there first: say which rule it was.
-        throw (await repo().liveInBook(userId, book)) ? VoiceOverErrors.bookLimit() : VoiceOverErrors.verseTaken();
+        const concurrent = await completed();
+        if (concurrent) return concurrent;
+        throw error;
       }
     },
 
@@ -164,7 +200,7 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
     async audio(id: string) {
       const row = await repo().find(id);
       if (!row || row.status === "removed") return null;
-      return { path: storage.locate(row.audioKey), mimeType: row.mimeType };
+      return { ...storage.locate(row.audioKey), size: row.sizeBytes, mimeType: row.mimeType };
     },
 
     async progress(version: string) {
@@ -177,8 +213,11 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
 
 export type VoiceOverService = ReturnType<typeof createVoiceOverService>;
 
+const localStorage = new LocalAudioStorage(AUDIO_STORAGE_DIR);
+const bucket = process.env.AUDIO_S3_BUCKET?.trim();
+
 export default createVoiceOverService({
   db: getPrisma,
-  storage: new LocalAudioStorage(AUDIO_STORAGE_DIR),
+  storage: bucket ? new S3AudioStorage(bucket, new S3Client({}), localStorage) : localStorage,
   readChapter: defaultReadChapter,
 });

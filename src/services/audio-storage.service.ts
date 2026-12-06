@@ -4,20 +4,18 @@ import path from "path";
 
 /**
  * Where recordings live. Keys are generated here, never taken from a client, and are the only
- * thing stored in the database. Swap `LocalAudioStorage` for an object-store implementation
- * (S3, GCS, …) in production; nothing else changes.
+ * storage references stored in the database.
  */
 export interface AudioStorage {
   /** Stores [data] and returns its key. */
   save(data: Buffer, extension: "wav" | "m4a"): Promise<string>;
 
-  /** The absolute file path for [key], for streaming. */
-  locate(key: string): string;
+  locate(key: string): { path: string } | { signedUrl: (head: boolean) => Promise<string> };
 
   remove(key: string): Promise<void>;
 }
 
-const keyPattern = /^[0-9a-f-]{36}\.(wav|m4a)$/;
+export const audioFilename = /^[0-9a-f-]{36}\.(wav|m4a)$/;
 
 export class LocalAudioStorage implements AudioStorage {
   private readonly root: string;
@@ -35,11 +33,15 @@ export class LocalAudioStorage implements AudioStorage {
   }
 
   locate(key: string) {
-    if (!keyPattern.test(key)) throw new Error("Invalid audio key.");
-    return path.join(this.root, key);
+    if (!audioFilename.test(key)) throw new Error("Invalid audio key.");
+    return { path: path.join(this.root, key) };
+  }
+
+  async read(key: string) {
+    return fs.readFile(this.locate(key).path);
   }
 
   async remove(key: string) {
-    await fs.rm(this.locate(key), { force: true });
+    await fs.rm(this.locate(key).path, { force: true });
   }
 }

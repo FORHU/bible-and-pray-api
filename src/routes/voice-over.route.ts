@@ -33,6 +33,22 @@ export function createVoiceOverRouter({
 }: { service?: VoiceOverService; auth?: Auth; maxBytes?: number } = {}) {
   const router = express.Router();
   const audioBody = express.raw({ type: ["audio/*", "application/octet-stream"], limit: maxBytes });
+  const uploadPath = "/bible/:version/books/:book/chapters/:chapter/verses/:verse/voice-over";
+
+  router.post(`${uploadPath}/prepare`, auth.requireUser, handle(async (req: Request, res) => {
+    const ref = validate(res, verseParams, req.params);
+    if (!ref) return;
+    const plan = await service.prepare({ ...ref, userId: userIdOf(req) });
+    res.set("Cache-Control", "no-store").json({ message: plan });
+  }));
+
+  router.post(`${uploadPath}/complete`, auth.requireUser, handle(async (req: Request, res) => {
+    const ref = validate(res, verseParams, req.params);
+    const body = ref && validate(res, Joi.object({ uploadId: uuidParam }).required(), req.body);
+    if (!body) return;
+    const recording = await service.complete({ ...ref, userId: userIdOf(req) }, body.uploadId);
+    res.status(201).json({ message: recording });
+  }));
 
   router.get(
     "/bible/:version/progress",
@@ -54,7 +70,7 @@ export function createVoiceOverRouter({
   );
 
   router.post(
-    "/bible/:version/books/:book/chapters/:chapter/verses/:verse/voice-over",
+    uploadPath,
     auth.requireUser,
     audioBody,
     handle(async (req: Request, res) => {
@@ -83,6 +99,10 @@ export function createVoiceOverRouter({
       if (!params) return;
       const file = await service.audio(params.id);
       if (!file) return res.status(404).json({ message: "Voice-over not found." });
+      if ("signedUrl" in file) {
+        const url = await file.signedUrl(req.method === "HEAD");
+        return res.set({ "Cache-Control": "private, no-store", "Cross-Origin-Resource-Policy": "cross-origin" }).redirect(307, url);
+      }
       res.set({
         "Content-Type": file.mimeType,
         // Recordings never change: a new one gets a new id.

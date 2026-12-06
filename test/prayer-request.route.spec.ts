@@ -5,7 +5,7 @@ import request from "supertest";
 import { Auth } from "../src/middleware/auth.middleware";
 import { PrayerHistoryPage, PrayerRequestErrors, PrayerRequestView } from "../src/models/prayer-request.model";
 import { createPrayerRequestRouter } from "../src/routes/prayer-request.route";
-import { PrayerRequestService } from "../src/services/prayer-request.service";
+import defaultService, { PrayerRequestService } from "../src/services/prayer-request.service";
 
 const prayer: PrayerRequestView = {
   id: "7a580b67-a324-42f4-938c-cb04d85c763e",
@@ -89,6 +89,7 @@ describe("Prayer request routes", () => {
   it("creates a validated free-text category request in the existing message envelope", async () => {
     let received: unknown;
     const service = {
+      ...defaultService,
       create: async (input: unknown) => {
         received = input;
         return prayer;
@@ -96,7 +97,7 @@ describe("Prayer request routes", () => {
       wall: async () => ({ items: [], categories: [], total: 0, page: 1, pageSize: 50 }),
       mine: async () => ({ items: [], categories: [], total: 0, page: 1, pageSize: 50 }),
       history: async () => history,
-    } as PrayerRequestService;
+    } satisfies PrayerRequestService;
 
     const res = await request(app(service))
       .post("/prayers/requests")
@@ -116,11 +117,12 @@ describe("Prayer request routes", () => {
 
   it("rejects unauthenticated creation and values beyond the mobile title, text, and category limits", async () => {
     const service = {
+      ...defaultService,
       create: async () => prayer,
       wall: async () => ({ items: [], categories: [], total: 0, page: 1, pageSize: 50 }),
       mine: async () => ({ items: [], categories: [], total: 0, page: 1, pageSize: 50 }),
       history: async () => history,
-    } as PrayerRequestService;
+    } satisfies PrayerRequestService;
     const unauthenticated = {
       ...authenticated(),
       requireUser: (_req: Request, res: Response) => res.status(401).json({ message: "Unauthorized" }),
@@ -154,6 +156,7 @@ describe("Prayer request routes", () => {
     let wallInput: unknown;
     let mineInput: unknown;
     const service = {
+      ...defaultService,
       create: async () => prayer,
       wall: async (input: unknown) => {
         wallInput = input;
@@ -164,7 +167,7 @@ describe("Prayer request routes", () => {
         return { items: [{ ...prayer, status: "expired" as const }], categories: [], total: 1, page: 3, pageSize: 4 };
       },
       history: async () => history,
-    } as PrayerRequestService;
+    } satisfies PrayerRequestService;
 
     const wall = await request(app(service)).get("/prayers/wall?q=work&sort=endingSoon&category=Career&page=2&pageSize=7");
     const mine = await request(app(service)).get("/prayers/mine?page=3&pageSize=4");
@@ -181,6 +184,7 @@ describe("Prayer request routes", () => {
   it("serves owner-only grouped history with the mobile pagination contract", async () => {
     let received: unknown;
     const service = {
+      ...defaultService,
       create: async () => prayer,
       wall: async () => ({ items: [], categories: [], total: 0, page: 1, pageSize: 50 }),
       mine: async () => ({ items: [], categories: [], total: 0, page: 1, pageSize: 50 }),
@@ -188,7 +192,7 @@ describe("Prayer request routes", () => {
         received = input;
         return history;
       },
-    } as PrayerRequestService;
+    } satisfies PrayerRequestService;
 
     const res = await request(app(service)).get("/prayers/history?page=2&pageSize=7");
 
@@ -199,13 +203,14 @@ describe("Prayer request routes", () => {
 
   it("requires authentication for History and returns the documented open-request-limit error", async () => {
     const service = {
+      ...defaultService,
       create: async () => {
         throw PrayerRequestErrors.openLimit();
       },
       wall: async () => ({ items: [], categories: [], total: 0, page: 1, pageSize: 50 }),
       mine: async () => ({ items: [], categories: [], total: 0, page: 1, pageSize: 50 }),
       history: async () => history,
-    } as PrayerRequestService;
+    } satisfies PrayerRequestService;
     const unauthenticated = {
       ...authenticated(),
       requireUser: (_req: Request, res: Response) => res.status(401).json({ message: "Unauthorized" }),

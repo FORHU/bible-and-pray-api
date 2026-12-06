@@ -2,18 +2,29 @@ import { Prisma, PrismaClient } from "@prisma/client";
 
 export type Db = PrismaClient | Prisma.TransactionClient;
 
-const withRequest = {
-  request: {
-    include: {
-      owner: { select: { displayName: true, city: true, country: true } },
-    },
+const profile = { displayName: true, city: true, country: true } as const;
+export const withVoices = {
+  voices: {
+    include: { participant: { include: { account: { select: profile } } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   },
-} as const;
+} satisfies Prisma.PrayerRoundInclude;
+export const withRequest = (viewerId: string) =>
+  ({
+    ...withVoices,
+    request: {
+      include: {
+        owner: { select: profile },
+        saves: { where: { userId: viewerId }, select: { userId: true } },
+      },
+    },
+  }) as const;
 
-export type PrayerRoundRow = Prisma.PrayerRoundGetPayload<{ include: typeof withRequest }>;
+export type PrayerRoundRow = Prisma.PrayerRoundGetPayload<{ include: ReturnType<typeof withRequest> }>;
 
 const withRounds = {
-  rounds: { orderBy: { number: "asc" } },
+  rounds: { orderBy: { number: "asc" }, include: withVoices },
+  participants: { select: { id: true }, orderBy: { id: "asc" } },
 } as const;
 
 export type PrayerHistoryRow = Prisma.PrayerRequestGetPayload<{ include: typeof withRounds }>;
@@ -35,10 +46,22 @@ export const prayerRequestRepository = (db: Db) => ({
     });
   },
 
-  create(data: { ownerId: string; title: string; category: string; text: string; anonymous: boolean; startedAt: Date; expiresAt: Date }) {
+  create(data: {
+    ownerId: string;
+    title: string;
+    category: string;
+    text: string | null;
+    audioKey?: string;
+    durationMs?: number;
+    anonymous: boolean;
+    startedAt: Date;
+    expiresAt: Date;
+  }) {
     return db.prayerRound.create({
       data: {
         number: 1,
+        audioKey: data.audioKey,
+        durationMs: data.durationMs,
         startedAt: data.startedAt,
         expiresAt: data.expiresAt,
         request: {
@@ -46,24 +69,31 @@ export const prayerRequestRepository = (db: Db) => ({
             ownerId: data.ownerId,
             title: data.title,
             category: data.category,
-            kind: "text",
+            kind: data.audioKey ? "voice" : "text",
             text: data.text,
             anonymous: data.anonymous,
             createdAt: data.startedAt,
           },
         },
       },
-      include: withRequest,
+      include: withRequest(data.ownerId),
     });
   },
 
-  page(input: { where: Prisma.PrayerRoundWhereInput; page: number; pageSize: number; sort: "newest" | "endingSoon" }) {
+  page(input: {
+    viewerId: string;
+    where: Prisma.PrayerRoundWhereInput;
+    page: number;
+    pageSize: number;
+    sort: "newest" | "endingSoon";
+  }) {
     return db.prayerRound.findMany({
       where: input.where,
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize,
-      orderBy: input.sort === "endingSoon" ? [{ expiresAt: "asc" }, { id: "asc" }] : [{ startedAt: "desc" }, { id: "desc" }],
-      include: withRequest,
+      orderBy:
+        input.sort === "endingSoon" ? [{ expiresAt: "asc" }, { id: "asc" }] : [{ startedAt: "desc" }, { id: "desc" }],
+      include: withRequest(input.viewerId),
     });
   },
 
@@ -72,10 +102,9 @@ export const prayerRequestRepository = (db: Db) => ({
   },
 
   categories(where: Prisma.PrayerRoundWhereInput) {
-    return db.prayerRound.findMany({
-      where,
-      distinct: ["requestId"],
-      select: { request: { select: { category: true } } },
+    return db.prayerRequest.groupBy({
+      by: ["category"],
+      where: { rounds: { some: where } },
     });
   },
 
@@ -83,7 +112,7 @@ export const prayerRequestRepository = (db: Db) => ({
     return db.prayerRequest.findMany({
       where: {
         ownerId: input.ownerId,
-        rounds: { none: { status: "active", expiresAt: { gt: input.at } } },
+        rounds: { some: { OR: [{ status: { not: "active" } }, { expiresAt: { lte: input.at } }] } },
       },
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize,
@@ -96,7 +125,7 @@ export const prayerRequestRepository = (db: Db) => ({
     return db.prayerRequest.count({
       where: {
         ownerId: input.ownerId,
-        rounds: { none: { status: "active", expiresAt: { gt: input.at } } },
+        rounds: { some: { OR: [{ status: { not: "active" } }, { expiresAt: { lte: input.at } }] } },
       },
     });
   },

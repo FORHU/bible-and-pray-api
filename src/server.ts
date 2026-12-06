@@ -1,4 +1,5 @@
 // src/server.ts
+import prayers from "./services/prayer-request.service";
 import app from "./app";
 
 import { PORT } from "./config";
@@ -32,11 +33,28 @@ const start = async () => {
 
   if (!server) return;
 
+  let cleaning = false;
+  async function purgePrayerAudio() {
+    if (cleaning) return;
+    cleaning = true;
+    try {
+      await prayers.purgeExpiredAudio();
+    } catch (error) {
+      console.error("Prayer recording cleanup failed", error);
+    } finally {
+      cleaning = false;
+    }
+  }
+  void purgePrayerAudio();
+  const cleanupTimer = setInterval(purgePrayerAudio, 60_000);
+  cleanupTimer.unref();
+
   let isShuttingDown = false;
 
   const shutdown = async (signal: string) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
+    clearInterval(cleanupTimer);
 
     console.log(`Received ${signal}; shutting down.`);
     try {

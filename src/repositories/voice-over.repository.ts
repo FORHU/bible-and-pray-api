@@ -17,6 +17,7 @@ export const voiceOverRepository = (db: Db) => ({
   },
 
   create(data: {
+    id?: string;
     userId: string;
     version: string;
     bookId: string;
@@ -52,7 +53,7 @@ export const voiceOverRepository = (db: Db) => ({
   },
 
   find(id: string) {
-    return db.voiceOver.findUnique({ where: { id } });
+    return db.voiceOver.findUnique({ where: { id }, include: withContributor });
   },
 
   addReport(data: { voiceOverId: string; reporterId: string; reason: ReportReason; description: string | null }) {

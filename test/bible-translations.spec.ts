@@ -24,6 +24,22 @@ describe("Bible translations", () => {
     expect(res.body[0]).to.not.have.property("books");
   });
 
+  it("reads voiced totals once when requested and includes translations with no recordings", async () => {
+    let reads = 0;
+    const app = express();
+    app.use("/api/v1/bible", createBibleRouter(undefined, async () => {
+      reads++;
+      return new Map([["en-asv", 4]]);
+    }));
+    const plain = await request(app).get("/api/v1/bible/versions").expect(200);
+    expect(reads).to.equal(0);
+    const detailed = await request(app).get("/api/v1/bible/versions?includeProgress=true").expect(200);
+    expect(reads).to.equal(1);
+    expect(detailed.body).to.deep.equal(plain.body.map((version: { id: string }) => ({
+      ...version, totalVerses: 31102, voicedVerses: version.id === "en-asv" ? 4 : 0,
+    })));
+  });
+
   it("lets browsers keep books for a day but asks them to check the list of translations each time", async () => {
     const app = appWith();
     // A new translation must show up at once; the ETag keeps the check cheap (304 when unchanged).
