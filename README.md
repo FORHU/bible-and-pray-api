@@ -154,7 +154,30 @@ Copy-Item .env.example .env
 - `ACCESS_TOKEN_SECRET` / `REFRESH_TOKEN_SECRET` / `ACCESS_TOKEN_EXPIRY` — JWT settings.
 - `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` — Redis connection.
 - `MAILER_*` — SMTP transport settings.
-- `AUDIO_STORAGE_DIR` — where uploaded voice-overs are written. Default `storage/audio` (git-ignored).
+- `AUDIO_STORAGE_DIR` — directory for local verse recordings. Default `storage/audio` (git-ignored).
+- `AUDIO_S3_BUCKET` — set this and `AWS_REGION` in the API environment to store new verse recordings in a private S3 bucket. Restart the API after changing these settings. Each uploaded file gets a `verse-recordings/<uuid>.wav` or `.m4a` object key, saved alongside its verse and contributor in PostgreSQL. Keep the bucket configured for playback.
+
+The API uses the AWS SDK credential chain. Use an AWS profile locally or a workload role in deployment. Give that identity `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on `arn:aws:s3:::YOUR-BUCKET/verse-recordings/*`.
+
+For S3 uploads the app calls `POST …/voice-over/prepare`, posts the signed form and file directly to S3, then sends the `uploadId` to `POST …/voice-over/complete`. Each form expires after five minutes and permits one object key with the configured size limit. The API validates the uploaded bytes, saves the verified recording under a separate key, and links it to the verse. Configure a bucket lifecycle rule to expire abandoned objects under `verse-recordings/pending/` after one day. If bucket versioning is enabled, expire noncurrent versions under that prefix too.
+
+The existing audio URL checks the recording's moderation status and redirects to a five-minute S3 playback URL. Local recordings continue to play from `AUDIO_STORAGE_DIR`. Keep S3 Block Public Access enabled. For the Flutter web app, merge the following rules into the bucket CORS configuration. Add the deployed app origin alongside the local origin. The playback rule permits cross-origin media redirects and seeking.
+
+```json
+[
+  {
+    "AllowedOrigins": ["http://localhost:8080"],
+    "AllowedMethods": ["POST"],
+    "AllowedHeaders": ["Content-Type"]
+  },
+  {
+    "AllowedOrigins": ["*"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": ["Range"],
+    "ExposeHeaders": ["Accept-Ranges", "Content-Length", "Content-Range"]
+  }
+]
+```
 - `VOICE_OVER_MAX_BYTES` / `VOICE_OVER_MAX_SECONDS` — upload limits. Defaults 6 MB and 30 seconds.
 - `VOICE_OVER_FLAG_THRESHOLD` — reports from different listeners that flag a voice-over. Default 6.
 - `PAYMENT_PROVIDER` — `sandbox` for a fake provider in development (refused in production). Unset:
@@ -356,9 +379,7 @@ yarn role:grant reader@example.com admin       # also sets book prices
 
 **Not built yet.** Real payments: App Store / Google Play in-app purchase must verify receipts in a
 `PaymentGateway` (`src/services/payments/`), which already has the shape for it (`proof` on
-confirm, webhooks for server notifications). Until then only the development sandbox exists. Audio
-is stored on local disk (`LocalAudioStorage`); production needs object storage behind the same
-`AudioStorage` interface.
+confirm, webhooks for server notifications). Until then only the development sandbox exists.
 
 ## API Documentation (Swagger)
 

@@ -1,5 +1,7 @@
 import express, { Request, Response } from "express";
-import { findTranslation, findTranslationBook, publicBook, publicTranslation, ScriptureError, translations } from "../models/bible.model";
+import { findTranslation, findTranslationBook, publicBook, publicTranslation, ScriptureError, translations, canonicalBooks, totalVerses } from "../models/bible.model";
+import { getPrisma } from "../utils/prisma";
+import { handle } from "../utils/http.util";
 import { readChapter } from "../services/bible.service";
 
 /** Scripture at the pinned revision never changes, so browsers may keep it for a day. */
@@ -15,10 +17,24 @@ function numberParam(value: string) {
   return n;
 }
 
-export function createBibleRouter(read = readChapter) {
+async function voicedByVersion() {
+  const counts = await getPrisma().voiceOver.groupBy({
+    by: ["version"],
+    where: { live: true, bookId: { in: canonicalBooks.map(book => book.id) } },
+    _count: { _all: true },
+  });
+  return new Map(counts.map(row => [row.version, row._count._all]));
+}
+
+export function createBibleRouter(read = readChapter, progress = voicedByVersion) {
   const router = express.Router();
   // The list grows when a translation is admitted: browsers check it each time (304 via the ETag).
-  router.get("/versions", (_, res) => send(res, translations.map(publicTranslation), "no-cache"));
+  const catalogue = translations.map(publicTranslation);
+  router.get("/versions", handle(async (req: Request, res) => {
+    if (req.query.includeProgress !== "true") return send(res, catalogue, "no-cache");
+    const counts = await progress();
+    return send(res, catalogue.map(version => ({ ...version, totalVerses, voicedVerses: counts.get(version.id) ?? 0 })), "no-cache");
+  }));
   router.param("version", (_, res, next, value) => {
     if (findTranslation(value)) return next();
     res.status(404).json({ message: "Version not found." });

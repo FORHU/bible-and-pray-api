@@ -2,7 +2,8 @@ import { expect } from "chai";
 import { beforeEach, it } from "mocha";
 import { PrayerRequestError } from "../src/models/prayer-request.model";
 import { createPrayerRequestService } from "../src/services/prayer-request.service";
-import { createUser, describeDb } from "./helpers/db";
+import { wav } from "./helpers/audio";
+import { createUser, describeDb, tempStorage } from "./helpers/db";
 
 describeDb("Prayer request service", ({ db }) => {
   let clock = new Date("2026-12-06T12:00:00.000Z");
@@ -99,6 +100,9 @@ describeDb("Prayer request service", ({ db }) => {
     });
     const mine = await service().mine({ ownerId: owner.id, page: 1, pageSize: 50 });
 
+    const active = await service().mine({ ownerId: owner.id, activeOnly: true, page: 1, pageSize: 50 });
+    expect(active.items).to.be.empty;
+    expect(active.total).to.equal(0);
     expect(wall.items).to.deep.equal([]);
     expect(mine.items).to.have.lengthOf(1);
     expect(mine.items[0]).to.deep.include({
@@ -294,5 +298,42 @@ describeDb("Prayer request service", ({ db }) => {
       (await service().mine({ ownerId: owner.id, page: 1, pageSize: 50 })).items.map(item => item.id),
     );
     expect(strangerHistory.items.map(item => item.title)).to.deep.equal(["Private to stranger"]);
+  });
+  it("retains the same participant across rounds and removes audio at its individual deadline", async () => {
+    const { storage, files } = tempStorage();
+    const prayers = createPrayerRequestService({ db, now: () => clock, storage });
+    const owner = await createUser(db());
+    const partner = await createUser(db());
+    const thread = await prayers.createVoice({ ownerId: owner.id, title: "Family", category: "Care", anonymous: true }, wav(3000));
+    clock = new Date(clock.getTime() + 3600000);
+    const attempts = await Promise.allSettled([1, 2].map(() => prayers.reply(thread.id, thread.roundId, partner.id, wav(2000))));
+    expect(attempts.filter(a => a.status === "fulfilled")).to.have.length(1);
+    const mine = await prayers.mine({ ownerId: owner.id, page: 1, pageSize: 50 });
+    const voice = mine.items[0].prayers[0];
+    expect(mine.items[0].prayerCount).to.equal(1);
+    await prayers.save(thread.id, partner.id, true);
+    const query = { viewerId: partner.id, sort: "newest" as const, saved: true, notPrayedToday: false, page: 1, pageSize: 50, minPrayerCount: 1 };
+    expect((await prayers.wall(query)).total).to.equal(1);
+    expect((await prayers.wall({ ...query, notPrayedToday: true })).total).to.equal(0);
+    clock = new Date(thread.expiresAt);
+    await prayers.purgeExpiredAudio();
+    expect(files()).to.have.length(1);
+    expect((await prayers.audio(voice.id, owner.id, true)).bytes).to.deep.equal(wav(2000));
+    const reopened = await prayers.reopen(thread.id, owner.id);
+    expect(reopened.roundNumber).to.equal(2);
+    expect(reopened.prayerCount).to.equal(0);
+    await prayers.reply(thread.id, reopened.roundId, partner.id, wav(1000));
+    const history = await prayers.history({ ownerId: owner.id, page: 1, pageSize: 50 });
+    expect(history.items[0].people).to.equal(1);
+    expect(history.items[0].rounds).to.have.length(2);
+    clock = new Date(voice.audioExpiresAt);
+    await prayers.purgeExpiredAudio();
+    expect(files()).to.have.length(1);
+    await prayers.answered(thread.id, owner.id);
+    expect((await prayers.wall(query)).total).to.equal(0);
+    expect((await prayers.history({ ownerId: owner.id, page: 1, pageSize: 50 })).items[0].answered).to.equal(true);
+    clock = new Date(reopened.expiresAt);
+    await prayers.purgeExpiredAudio();
+    expect(files()).to.be.empty;
   });
 });
