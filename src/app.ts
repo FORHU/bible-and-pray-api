@@ -6,7 +6,7 @@ import swaggerUi from "swagger-ui-express";
 import { jsonBody } from "./middleware/body.middleware";
 import router from "./routes";
 import swaggerSpec from "./docs/swagger";
-import { isDev } from "./config";
+import { CORS_ORIGINS, corsPolicyFor, isDev } from "./config";
 import cors from "cors";
 import { createServer } from "http";
 import { Server } from "socket.io";
@@ -15,12 +15,23 @@ const app = express();
 
 app.set("trust proxy", 1);
 
-app.use(
-  cors({
-    origin: "*",
-    credentials: true,
-  }),
-);
+/**
+ * One policy, shared with the socket server below so the two cannot drift into disagreeing
+ * about who may connect.
+ *
+ * `origin: "*"` and `credentials: true` cannot be combined: the CORS specification forbids
+ * the wildcard on a credentialed request, so browsers reject the response outright and the
+ * call fails. curl, Postman and native mobile clients enforce no CORS at all, so they kept
+ * working — which is why the old setting looked fine. It only ever broke the clients nobody
+ * tests with.
+ *
+ * Credentials are therefore offered only when there is a real allowlist to attach them to.
+ * With CORS_ORIGINS unset the API stays open to uncredentialed browser calls exactly as it
+ * was, minus the one header combination no browser would have accepted.
+ */
+const corsPolicy = corsPolicyFor(CORS_ORIGINS);
+
+app.use(cors(corsPolicy));
 
 // JSON bodies, keeping the raw bytes for signed payment webhooks.
 app.use(jsonBody);
@@ -53,11 +64,9 @@ app.use("/api", router);
 const server = createServer(app);
 
 export const io = new Server(server, {
-  cors: {
-    origin: "*",
-    methods: ["GET", "POST"],
-    credentials: true,
-  },
+  // Same policy as the HTTP API, for the same reason — a socket handshake is an ordinary
+  // cross-origin request and a browser applies the identical rule to it.
+  cors: { ...corsPolicy, methods: ["GET", "POST"] },
 });
 
 import events from "./events";
