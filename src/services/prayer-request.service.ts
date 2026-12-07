@@ -1,8 +1,8 @@
 import { S3Client } from "@aws-sdk/client-s3";
 import path from "path";
 import { AUDIO_STORAGE_DIR } from "../config";
-import { LocalAudioStorage } from "./audio-storage.service";
-import { S3AudioStorage } from "./s3-audio-storage.service";
+import { FileStorage, LocalFileStorage } from "./audio-storage.service";
+import { S3FileStorage } from "./s3-audio-storage.service";
 import { inspectAudio } from "../utils/audio.util";
 import { PrismaClient, Prisma, PrayerRoundStatus } from "@prisma/client";
 import {
@@ -13,29 +13,35 @@ import {
   PrayerRequestErrors,
   PrayerRequestView,
   PrayerRequestError,
+  PrayerVoicePage,
+  PRAYER_VOICE_PREVIEW_SIZE,
 } from "../models/prayer-request.model";
 import {
   PrayerHistoryRow,
+  PrayerRoundPreviewRow,
   PrayerRoundRow,
   withRequest,
+  withRequestPreview,
   prayerRequestRepository,
 } from "../repositories/prayer-request.repository";
 import { getPrisma } from "../utils/prisma";
 
 const transactionOptions = { maxWait: 10_000, timeout: 10_000 };
 const dayMs = 24 * 60 * 60 * 1000;
-const local = new LocalAudioStorage(path.join(AUDIO_STORAGE_DIR, "prayers"));
+const PRAYER_RECORDINGS_PREFIX = "verse-recordings/prayers/";
+const local = new LocalFileStorage(path.join(AUDIO_STORAGE_DIR, "prayers"));
 const bucket = process.env.AUDIO_S3_BUCKET?.trim();
-const defaultStorage = bucket
-  ? new S3AudioStorage(bucket, new S3Client({}), local, "verse-recordings/prayers/")
-  : local;
+// Only the shared FileStorage methods are used here - this backend is never given the optional
+// presigned-upload capability (see S3PresignedUploadStorage in s3-audio-storage.service.ts), so
+// Prayer always proxies uploads through the backend, never direct to S3.
+const defaultStorage: FileStorage = bucket ? new S3FileStorage(bucket, new S3Client({}), local, PRAYER_RECORDINGS_PREFIX) : local;
 const missing = () => new PrayerRequestError(404, "not_found", "Prayer not found.");
 const closed = () => new PrayerRequestError(409, "round_expired", "This round has closed.");
 const denied = () => new PrayerRequestError(403, "owner_only", "Only the requester can do that.");
 const expired = () => new PrayerRequestError(410, "audio_expired", "This recording has expired.");
 const nextDay = (date: Date) => new Date(date.getTime() + dayMs);
 
-type Deps = { db: () => PrismaClient; storage?: Pick<LocalAudioStorage, "save" | "read" | "remove">; now?: () => Date };
+type Deps = { db: () => PrismaClient; storage?: FileStorage; now?: () => Date };
 
 export type PrayerWallInput = {
   viewerId: string;
@@ -86,7 +92,12 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
     };
   }
 
-  const view = (row: PrayerRoundRow, viewerId: string, at: Date): PrayerRequestView => {
+  const view = (
+    row: PrayerRoundRow | PrayerRoundPreviewRow,
+    viewerId: string,
+    at: Date,
+    viewerHasPrayed = row.voices.some((voice) => voice.participant.accountId === viewerId),
+  ): PrayerRequestView => {
     const request = row.request;
     const startedAt = row.startedAt.toISOString();
     const requester = request.anonymous
@@ -111,10 +122,12 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
       prayerCount: row.prayerCount,
       full: row.prayerCount >= 100,
       saved: request.saves.length > 0,
-      prayedToday: row.voices.some((v) => v.participant.accountId === viewerId),
+      prayedToday: viewerHasPrayed,
       requestAudioUrl: row.audioKey && row.expiresAt > at ? `/v1/prayers/rounds/${row.id}/audio` : null,
       requestDurationMs: row.durationMs,
-      prayers: row.voices.map((v) => voiceView(v, request, viewerId, at)),
+      prayers: row.voices
+        .slice(0, PRAYER_VOICE_PREVIEW_SIZE)
+        .map((v) => voiceView(v, request, viewerId, at)),
     };
   };
 
@@ -199,7 +212,7 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
         `Use a WAV or M4A recording up to ${maxSeconds} seconds long.`,
       );
     }
-    const key = await storage.save(bytes, info.format);
+    const key = await storage.save(bytes, { contentType: info.mimeType, extension: info.format });
     try {
       return await commit(key, info);
     } catch (error) {
@@ -317,6 +330,52 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
       if (now() >= deadline) throw expired();
       return { bytes, deadline, mime: key.endsWith(".wav") ? "audio/wav" : "audio/mp4" };
     },
+    async responses(input: {
+      requestId: string;
+      roundId: string;
+      viewerId: string;
+      page: number;
+      pageSize: number;
+    }): Promise<PrayerVoicePage> {
+      const round = await db().prayerRound.findFirst({
+        where: { id: input.roundId, requestId: input.requestId },
+        select: {
+          id: true,
+          status: true,
+          expiresAt: true,
+          request: { select: { id: true, anonymous: true, ownerId: true } },
+        },
+      });
+      if (!round) throw missing();
+
+      const at = now();
+      const owner = round.request.ownerId === input.viewerId;
+      const active = roundStatus(round, at) === "active";
+      const where: Prisma.PrayerVoiceWhereInput = {
+        roundId: round.id,
+        ...(!owner && !active ? { participant: { accountId: input.viewerId } } : {}),
+      };
+      const [rows, total] = await Promise.all([
+        db().prayerVoice.findMany({
+          where,
+          skip: (input.page - 1) * input.pageSize,
+          take: input.pageSize,
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          include: {
+            participant: { include: { account: { select: { displayName: true, city: true, country: true } } } },
+          },
+        }),
+        db().prayerVoice.count({ where }),
+      ]);
+      // An expired round is visible to its owner, or to a contributor for their own recording.
+      if (!owner && !active && total === 0) throw missing();
+      return {
+        items: rows.map((voice) => voiceView(voice, round.request, input.viewerId, at)),
+        total,
+        page: input.page,
+        pageSize: input.pageSize,
+      };
+    },
     async purgeExpiredAudio() {
       const at = now();
       const rounds = await db().prayerRound.findMany({
@@ -382,8 +441,18 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
         repo().count(where),
         repo().categories(where),
       ]);
+      const contributedTo = rows.length
+        ? await db().prayerVoice.findMany({
+            where: {
+              roundId: { in: rows.map((row) => row.id) },
+              participant: { accountId: input.viewerId },
+            },
+            select: { roundId: true },
+          })
+        : [];
+      const roundsPrayedIn = new Set(contributedTo.map((voice) => voice.roundId));
       return {
-        items: rows.map((row) => view(row, input.viewerId, at)),
+        items: rows.map((row) => view(row, input.viewerId, at, roundsPrayedIn.has(row.id))),
         categories: categories.map((row) => row.category).sort((a, b) => a.localeCompare(b)),
         total,
         page: input.page,
@@ -400,12 +469,31 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
           skip: (input.page - 1) * input.pageSize,
           take: input.pageSize,
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          select: { rounds: { orderBy: { number: "desc" }, take: 1, include: withRequest(input.ownerId) } },
+          select: {
+            rounds: {
+              orderBy: { number: "desc" },
+              take: 1,
+              include: withRequestPreview(input.ownerId),
+            },
+          },
         }),
         db().prayerRequest.count({ where }),
       ]);
+      const rows = threads.flatMap((thread) => thread.rounds);
+      const contributedTo = rows.length
+        ? await db().prayerVoice.findMany({
+            where: {
+              roundId: { in: rows.map((row) => row.id) },
+              participant: { accountId: input.ownerId },
+            },
+            select: { roundId: true },
+          })
+        : [];
+      const roundsPrayedIn = new Set(contributedTo.map((voice) => voice.roundId));
       return {
-        items: threads.flatMap((t) => t.rounds.map((row) => view(row, input.ownerId, at))),
+        items: rows.map((row) =>
+          view(row, input.ownerId, at, roundsPrayedIn.has(row.id)),
+        ),
         categories: [],
         total,
         page: input.page,

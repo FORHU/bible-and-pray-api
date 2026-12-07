@@ -6,6 +6,7 @@ export const PRAYER_TITLE_MAX = 60;
 export const PRAYER_TEXT_MAX = 400;
 export const PRAYER_CATEGORY_MAX = 60;
 export const PRAYER_PAGE_SIZE_MAX = 50;
+export const PRAYER_VOICE_PREVIEW_SIZE = 8;
 export const MAX_OPEN_PRAYER_REQUESTS = 3;
 
 export type PrayerSort = (typeof prayerSorts)[number];
@@ -38,6 +39,13 @@ export type PrayerRequestView = {
 export type PrayerPage = {
   items: PrayerRequestView[];
   categories: string[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
+export type PrayerVoicePage = {
+  items: PrayerVoiceView[];
   total: number;
   page: number;
   pageSize: number;

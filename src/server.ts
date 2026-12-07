@@ -6,7 +6,7 @@ import { PORT } from "./config";
 import setup from "./setup";
 import { connectToDatabase, disconnectFromDatabase } from "./utils/prisma";
 import { startApplication } from "./utils/application-startup";
-import { describeDatabaseTarget, validateEnvironment } from "./utils/environment";
+import { describeAudioStorageTarget, describeDatabaseTarget, validateEnvironment } from "./utils/environment";
 import { shutdownServer } from "./utils/shutdown";
 
 const start = async () => {
@@ -21,6 +21,7 @@ const start = async () => {
       app.listen(PORT, () => {
         // The database is named without its credentials, so a log cannot leak the password.
         console.log(`Server is running on http://localhost:${PORT}, using ${describeDatabaseTarget(process.env)}`);
+        console.log(`Audio storage: ${describeAudioStorageTarget(process.env)}`);
       }),
     reportWarning: (message) => {
       console.warn(`Configuration warning: ${message}`);

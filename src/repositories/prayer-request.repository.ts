@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
+import { PRAYER_VOICE_PREVIEW_SIZE } from "../models/prayer-request.model";
 
 export type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -21,6 +22,25 @@ export const withRequest = (viewerId: string) =>
   }) as const;
 
 export type PrayerRoundRow = Prisma.PrayerRoundGetPayload<{ include: ReturnType<typeof withRequest> }>;
+
+export const withRequestPreview = (viewerId: string) =>
+  ({
+    voices: {
+      take: PRAYER_VOICE_PREVIEW_SIZE,
+      include: { participant: { include: { account: { select: profile } } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    },
+    request: {
+      include: {
+        owner: { select: profile },
+        saves: { where: { userId: viewerId }, select: { userId: true } },
+      },
+    },
+  }) satisfies Prisma.PrayerRoundInclude;
+
+export type PrayerRoundPreviewRow = Prisma.PrayerRoundGetPayload<{
+  include: ReturnType<typeof withRequestPreview>;
+}>;
 
 const withRounds = {
   rounds: { orderBy: { number: "asc" }, include: withVoices },
@@ -92,8 +112,10 @@ export const prayerRequestRepository = (db: Db) => ({
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize,
       orderBy:
-        input.sort === "endingSoon" ? [{ expiresAt: "asc" }, { id: "asc" }] : [{ startedAt: "desc" }, { id: "desc" }],
-      include: withRequest(input.viewerId),
+        input.sort === "endingSoon"
+          ? [{ expiresAt: "asc" }, { requestId: "asc" }]
+          : [{ request: { createdAt: "desc" } }, { requestId: "desc" }],
+      include: withRequestPreview(input.viewerId),
     });
   },
 

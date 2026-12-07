@@ -7,6 +7,7 @@ import path from "path";
 import {
   DEFAULT_ACCESS_TOKEN_EXPIRY,
   DEFAULT_REFRESH_TOKEN_EXPIRY,
+  describeAudioStorageTarget,
   describeDatabaseTarget,
   validateEnvironment,
 } from "../src/utils/environment";
@@ -21,6 +22,7 @@ import {
 
 const DB_PASSWORD_SENTINEL = "SENTINEL-DB-PASSWORD";
 const SECRET_SENTINEL = "SENTINEL-TOKEN-SECRET";
+const AWS_SECRET_SENTINEL = "SENTINEL-AWS-SECRET-KEY";
 
 /** A production environment with nothing wrong with it. Cases below remove one piece at a time. */
 const completeProduction = (): NodeJS.ProcessEnv => ({
@@ -82,6 +84,14 @@ describe("validateEnvironment", () => {
       { ...completeProduction(), DATABASE_URL: `postgresql://dbuser:${DB_PASSWORD_SENTINEL}@db.internal:6543/` },
       { ...completeProduction(), DATABASE_URL: `not-a-url ${DB_PASSWORD_SENTINEL}` },
       { NODE_ENV: "production" },
+      // AWS_SECRET_ACCESS_KEY alone should trigger the "credentials without a bucket" warning,
+      // which is exactly where a careless implementation would quote the key back.
+      { ...completeProduction(), AWS_SECRET_ACCESS_KEY: AWS_SECRET_SENTINEL },
+      {
+        ...completeProduction(),
+        AUDIO_S3_BUCKET: "a-bucket",
+        AWS_SECRET_ACCESS_KEY: AWS_SECRET_SENTINEL,
+      },
     ];
 
     for (const env of environments) {
@@ -89,6 +99,7 @@ describe("validateEnvironment", () => {
       for (const message of [...errors, ...warnings]) {
         expect(message, "a reported message contains a credential").to.not.contain(DB_PASSWORD_SENTINEL);
         expect(message, "a reported message contains a secret").to.not.contain(SECRET_SENTINEL);
+        expect(message, "a reported message contains an AWS secret").to.not.contain(AWS_SECRET_SENTINEL);
       }
     }
   });
@@ -217,6 +228,65 @@ describe("validateEnvironment", () => {
     expect(warnings).to.deep.equal([]);
   });
 
+  it("says nothing about AWS or audio storage when neither a bucket nor credentials are configured", () => {
+    expect(validateEnvironment(completeProduction())).to.deep.equal({ errors: [], warnings: [] });
+  });
+
+  it("warns when AWS credentials are set but AUDIO_S3_BUCKET is not, without blocking the start", () => {
+    for (const partial of [
+      { AWS_ACCESS_KEY_ID: "id-only" },
+      { AWS_SECRET_ACCESS_KEY: AWS_SECRET_SENTINEL },
+      { AWS_ACCESS_KEY_ID: "id", AWS_SECRET_ACCESS_KEY: AWS_SECRET_SENTINEL, AWS_REGION: "us-east-1" },
+    ]) {
+      const { errors, warnings } = validateEnvironment({ ...completeProduction(), ...partial });
+      expect(errors, JSON.stringify(partial)).to.deep.equal([]);
+      expect(warnings, JSON.stringify(partial)).to.have.length(1);
+      expect(warnings[0]).to.contain("AUDIO_S3_BUCKET");
+    }
+  });
+
+  it("warns when AUDIO_S3_BUCKET is set without AWS_REGION", () => {
+    const { errors, warnings } = validateEnvironment({ ...completeProduction(), AUDIO_S3_BUCKET: "my-bucket" });
+    expect(errors).to.deep.equal([]);
+    expect(warnings).to.have.length(1);
+    expect(warnings[0]).to.contain("AUDIO_S3_BUCKET");
+    expect(warnings[0]).to.contain("AWS_REGION");
+  });
+
+  it("warns when AUDIO_S3_BUCKET is set with only one of the two AWS credential variables", () => {
+    const base = { ...completeProduction(), AUDIO_S3_BUCKET: "my-bucket", AWS_REGION: "us-east-1" };
+
+    const accessKeyOnly = validateEnvironment({ ...base, AWS_ACCESS_KEY_ID: "id-only" });
+    expect(accessKeyOnly.warnings).to.have.length(1);
+    expect(accessKeyOnly.warnings[0]).to.contain("AWS_SECRET_ACCESS_KEY");
+
+    const secretOnly = validateEnvironment({ ...base, AWS_SECRET_ACCESS_KEY: AWS_SECRET_SENTINEL });
+    expect(secretOnly.warnings).to.have.length(1);
+    expect(secretOnly.warnings[0]).to.contain("AWS_ACCESS_KEY_ID");
+  });
+
+  it("says nothing about AWS when AUDIO_S3_BUCKET and full AWS configuration are both set", () => {
+    const { errors, warnings } = validateEnvironment({
+      ...completeProduction(),
+      AUDIO_S3_BUCKET: "my-bucket",
+      AWS_REGION: "us-east-1",
+      AWS_ACCESS_KEY_ID: "id",
+      AWS_SECRET_ACCESS_KEY: AWS_SECRET_SENTINEL,
+    });
+    expect(errors).to.deep.equal([]);
+    expect(warnings).to.deep.equal([]);
+  });
+
+  it("says nothing about AWS when AUDIO_S3_BUCKET is set with neither credential variable, since an IAM role may supply them", () => {
+    const { errors, warnings } = validateEnvironment({
+      ...completeProduction(),
+      AUDIO_S3_BUCKET: "my-bucket",
+      AWS_REGION: "us-east-1",
+    });
+    expect(errors).to.deep.equal([]);
+    expect(warnings).to.deep.equal([]);
+  });
+
   it("recognises production however NODE_ENV is spelled or spaced", () => {
     for (const NODE_ENV of ["production", "PRODUCTION", " production ", "Production"]) {
       const { errors } = validateEnvironment({
@@ -270,6 +340,34 @@ describe("describeDatabaseTarget", () => {
     expect(describeDatabaseTarget({ DATABASE_URL: "postgresql://dbuser:pw@db.internal/app" })).to.equal(
       "db.internal:5432/app",
     );
+  });
+});
+
+describe("describeAudioStorageTarget", () => {
+  it("says local disk when AUDIO_S3_BUCKET is not set", () => {
+    expect(describeAudioStorageTarget({})).to.equal("local disk");
+    expect(describeAudioStorageTarget({ AUDIO_S3_BUCKET: "" })).to.equal("local disk");
+    expect(describeAudioStorageTarget({ AUDIO_S3_BUCKET: "   " })).to.equal("local disk");
+  });
+
+  it("names the bucket and region when AUDIO_S3_BUCKET is set", () => {
+    expect(describeAudioStorageTarget({ AUDIO_S3_BUCKET: "my-bucket", AWS_REGION: "us-east-1" })).to.equal(
+      'S3 ("my-bucket", region us-east-1)',
+    );
+  });
+
+  it("names the bucket without a region when AWS_REGION is not set", () => {
+    expect(describeAudioStorageTarget({ AUDIO_S3_BUCKET: "my-bucket" })).to.equal('S3 ("my-bucket", region not set)');
+  });
+
+  it("never contains an AWS credential", () => {
+    const target = describeAudioStorageTarget({
+      AUDIO_S3_BUCKET: "my-bucket",
+      AWS_REGION: "us-east-1",
+      AWS_ACCESS_KEY_ID: "id",
+      AWS_SECRET_ACCESS_KEY: AWS_SECRET_SENTINEL,
+    });
+    expect(target).to.not.contain(AWS_SECRET_SENTINEL);
   });
 });
 

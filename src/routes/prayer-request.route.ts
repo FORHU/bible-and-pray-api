@@ -62,6 +62,31 @@ export function createPrayerRequestRouter({
 
   /**
    * @openapi
+   * /v1/prayers/requests/{id}/prayers:
+   *   get:
+   *     tags: [Prayers]
+   *     summary: List a request round's voice responses
+   *     description: Responses are ordered by creation time and ID ascending. Active rounds are visible to authenticated users. For ended rounds, the owner may list all responses and contributors may list only their own.
+   *     security: [{ bearerAuth: [] }]
+   *     parameters:
+   *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+   *       - { in: query, name: roundId, required: true, schema: { type: string, format: uuid } }
+   *       - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+   *       - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }
+   *     responses:
+   *       200:
+   *         description: One page of visible voice responses with contributor display information and authenticated audio routes.
+   *         content:
+   *           application/json:
+   *             schema: { $ref: '#/components/schemas/PrayerVoicePageEnvelope' }
+   *       400: { description: Invalid request ID, round ID, or pagination. }
+   *       401: { description: Authentication required. }
+   *       404: { description: The request, round, or response list is unavailable to this caller. }
+   */
+  router.get("/requests/:id/prayers", auth.requireUser, handle(controller.responses));
+
+  /**
+   * @openapi
    * /v1/prayers/wall:
    *   get:
    *     tags: [Prayers]

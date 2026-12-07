@@ -119,6 +119,35 @@ export function validateEnvironment(env: NodeJS.ProcessEnv): EnvironmentReport {
     warnings.push('SECRET_KEY is not set, so the service-to-service "scoped-auth" header is disabled. No request can use it.');
   }
 
+  // Diagnostic only: this does not decide which backend is used. voice-over.service.ts and
+  // prayer-request.service.ts each make that choice independently, both by checking AUDIO_S3_BUCKET
+  // themselves (see audioS3Bucket below, which reproduces that same check for reporting purposes).
+  const bucket = audioS3Bucket(env);
+  const awsAccessKeyId = given(env.AWS_ACCESS_KEY_ID);
+  const awsSecretAccessKey = given(env.AWS_SECRET_ACCESS_KEY);
+  const awsRegion = given(env.AWS_REGION);
+
+  if (!bucket && (awsAccessKeyId || awsSecretAccessKey)) {
+    warnings.push(
+      "AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY are set but AUDIO_S3_BUCKET is not, so Bible and Prayer audio both " +
+        "use local disk storage and these credentials go unused. Set AUDIO_S3_BUCKET to store recordings in S3.",
+    );
+  }
+
+  if (bucket) {
+    const incomplete: string[] = [];
+    if (!awsRegion) incomplete.push("AWS_REGION");
+    if (awsAccessKeyId && !awsSecretAccessKey) incomplete.push("AWS_SECRET_ACCESS_KEY");
+    if (awsSecretAccessKey && !awsAccessKeyId) incomplete.push("AWS_ACCESS_KEY_ID");
+    if (incomplete.length > 0) {
+      const verb = incomplete.length > 1 ? "are" : "is";
+      warnings.push(
+        `AUDIO_S3_BUCKET is set but ${incomplete.join(" and ")} ${verb} missing, so S3 calls will fail unless ` +
+          "credentials come from another source such as an IAM role.",
+      );
+    }
+  }
+
   return { errors, warnings };
 }
 
@@ -126,4 +155,18 @@ export function validateEnvironment(env: NodeJS.ProcessEnv): EnvironmentReport {
 export const describeDatabaseTarget = (env: NodeJS.ProcessEnv) => {
   const configured = given(env.DATABASE_URL);
   return configured ? describeDatabaseUrl(configured) ?? "<unparseable>" : "<the development fallback>";
+};
+
+/** AUDIO_S3_BUCKET only, trimmed the same way as the real switch in the two services that read it. */
+const audioS3Bucket = (env: NodeJS.ProcessEnv) => given(env.AUDIO_S3_BUCKET);
+
+/**
+ * Which audio backend a started process will actually use, for logging. Reports only the bucket
+ * name and region, which are not secrets - never a credential - and selects nothing itself.
+ */
+export const describeAudioStorageTarget = (env: NodeJS.ProcessEnv) => {
+  const bucket = audioS3Bucket(env);
+  if (!bucket) return "local disk";
+  const region = given(env.AWS_REGION);
+  return region ? `S3 ("${bucket}", region ${region})` : `S3 ("${bucket}", region not set)`;
 };

@@ -48,6 +48,7 @@ const wallQuery = Joi.object({
 
 const historyQuery = Joi.object(pageQuery);
 const mineQuery = Joi.object({ ...pageQuery, activeOnly: Joi.boolean() });
+const responseQuery = Joi.object({ ...pageQuery, roundId: uuidParam });
 
 /** HTTP validation and response mapping for R1 Prayer Wall endpoints. */
 export function createPrayerRequestController(service: PrayerRequestService) {
@@ -75,6 +76,13 @@ export function createPrayerRequestController(service: PrayerRequestService) {
     async reply(req: Request, res: Response) {
       const round = validate(res, uuidParam, req.query.roundId);
       if (round) res.status(201).json({ message: await service.reply(req.params.id, round, userIdOf(req), req.body) });
+    },
+    async responses(req: Request, res: Response) {
+      const query = validate(res, responseQuery, req.query);
+      if (!query) return;
+      res.set("Cache-Control", "no-cache").json({
+        message: await service.responses({ ...query, requestId: req.params.id, viewerId: userIdOf(req) }),
+      });
     },
     async saved(req: Request, res: Response) {
       res.json({ message: await service.save(req.params.id, userIdOf(req), req.method === "PUT") });

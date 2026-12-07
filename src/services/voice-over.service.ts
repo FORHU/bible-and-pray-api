@@ -19,15 +19,28 @@ import { voiceOverRepository, VoiceOverRow } from "../repositories/voice-over.re
 import { InvalidAudioError, inspectAudio } from "../utils/audio.util";
 import { getPrisma } from "../utils/prisma";
 import { isUniqueViolation } from "../utils/prisma-errors";
-import { AudioStorage, LocalAudioStorage } from "./audio-storage.service";
-import { S3AudioStorage, VerseUpload } from "./s3-audio-storage.service";
+import { FileStorage, LocalFileStorage } from "./audio-storage.service";
+import { PendingUploadNotFoundError, S3PresignedUploadStorage, supportsPresignedUpload } from "./s3-audio-storage.service";
 import { readChapter as defaultReadChapter } from "./bible.service";
+
+const VERSE_RECORDINGS_PREFIX = "verse-recordings/";
+
+/**
+ * Which verse a Bible recording belongs to - the only thing the presigned-upload "pending" key
+ * needs to know. Kept here, next to the feature that owns this shape, rather than in the generic
+ * storage layer.
+ */
+export type VerseUpload = { userId: string; version: string; book: string; chapter: number; verse: number };
+
+function pendingKey(ref: VerseUpload, id: string) {
+  return `${VERSE_RECORDINGS_PREFIX}pending/${ref.userId}/${ref.version}/${ref.book}/${ref.chapter}/${ref.verse}/${id}`;
+}
 
 export type VoiceOverLimits = { maxBytes: number; minMs: number; maxMs: number };
 
 type Deps = {
   db: () => PrismaClient;
-  storage: AudioStorage;
+  storage: FileStorage;
   readChapter: (ref: ChapterRef) => Promise<Verse[]>;
   limits?: Partial<VoiceOverLimits>;
   flagThreshold?: number;
@@ -106,7 +119,7 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
     await checkAvailable(input);
     const position = { version, bookId: book, chapter, verse };
 
-    const audioKey = await storage.save(audio, info.format);
+    const audioKey = await storage.save(audio, { contentType: info.mimeType, extension: info.format });
     try {
       const row = await repo().create({
         id,
@@ -129,13 +142,13 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
   return {
     submit,
     async prepare(ref: VerseUpload) {
-      if (!(storage instanceof S3AudioStorage)) return { method: "api" };
+      if (!supportsPresignedUpload<VerseUpload>(storage)) return { method: "api" };
       await checkAvailable(ref);
       return storage.prepare(ref, limits.maxBytes);
     },
 
     async complete(ref: VerseUpload, uploadId: string) {
-      if (!(storage instanceof S3AudioStorage) || !findTranslationBook(ref.version, ref.book)) {
+      if (!supportsPresignedUpload<VerseUpload>(storage) || !findTranslationBook(ref.version, ref.book)) {
         throw VoiceOverErrors.invalidAudio("Unknown upload.");
       }
       const completed = async () => {
@@ -153,6 +166,7 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
       } catch (error) {
         const concurrent = await completed();
         if (concurrent) return concurrent;
+        if (error instanceof PendingUploadNotFoundError) throw VoiceOverErrors.invalidAudio(error.message);
         throw error;
       }
     },
@@ -213,11 +227,13 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
 
 export type VoiceOverService = ReturnType<typeof createVoiceOverService>;
 
-const localStorage = new LocalAudioStorage(AUDIO_STORAGE_DIR);
+const localStorage = new LocalFileStorage(AUDIO_STORAGE_DIR);
 const bucket = process.env.AUDIO_S3_BUCKET?.trim();
 
 export default createVoiceOverService({
   db: getPrisma,
-  storage: bucket ? new S3AudioStorage(bucket, new S3Client({}), localStorage) : localStorage,
+  storage: bucket
+    ? new S3PresignedUploadStorage<VerseUpload>(bucket, new S3Client({}), localStorage, VERSE_RECORDINGS_PREFIX, pendingKey)
+    : localStorage,
   readChapter: defaultReadChapter,
 });
