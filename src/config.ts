@@ -40,3 +40,34 @@ export const VOICE_OVER_FLAG_THRESHOLD = positiveInt(process.env.VOICE_OVER_FLAG
 /** "sandbox" (development only) or unset. Real providers (App Store / Google Play) plug in here. */
 export const PAYMENT_PROVIDER = process.env.PAYMENT_PROVIDER || "";
 export const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || "";
+
+// Cross-origin requests
+/**
+ * Browser origins allowed to call this API, comma-separated and with no trailing slash
+ * (an Origin header is scheme + host + port, never a path):
+ *
+ *   CORS_ORIGINS=https://app.biblenpray.com,http://localhost:5173
+ *
+ * Only browsers are affected. A native mobile client and a server-to-server call send no
+ * Origin header at all, so neither is restricted by anything here, whatever this is set to.
+ */
+export const parseCorsOrigins = (raw: string | undefined): string[] =>
+  (raw || "")
+    .split(",")
+    // A trailing slash is the usual way this is got wrong, and it fails silently: the browser
+    // sends "https://app.example.com" and a configured "https://app.example.com/" never matches
+    // it, so the call is blocked with nothing in the log to say why.
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+export const CORS_ORIGINS = parseCorsOrigins(process.env.CORS_ORIGINS);
+
+/** What `cors` and socket.io are both configured with. See the note in src/app.ts. */
+export type CorsPolicy = { origin: string[] | "*"; credentials: boolean };
+
+/**
+ * The wildcard and credentials are mutually exclusive — browsers reject the pair — so
+ * credentials are offered only when [origins] actually names someone to offer them to.
+ */
+export const corsPolicyFor = (origins: string[]): CorsPolicy =>
+  origins.length ? { origin: origins, credentials: true } : { origin: "*", credentials: false };
