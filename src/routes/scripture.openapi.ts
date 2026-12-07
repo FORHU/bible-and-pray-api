@@ -72,6 +72,8 @@
  *     tags: [Scripture]
  *     summary: List the supported translations
  *     description: No token required. Answers a bare JSON array, not `{message}`.
+ *     parameters:
+ *       - { in: query, name: includeProgress, description: Include totalVerses and voicedVerses for each translation., schema: { type: boolean, default: false } }
  *     responses:
  *       200:
  *         description: Every translation, the default first.

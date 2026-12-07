@@ -2,7 +2,14 @@ import { expect } from "chai";
 import { beforeEach, it } from "mocha";
 import { PrayerRequestError } from "../src/models/prayer-request.model";
 import { createPrayerRequestService } from "../src/services/prayer-request.service";
-import { createUser, describeDb } from "./helpers/db";
+import { LocalFileStorage } from "../src/services/audio-storage.service";
+import {
+  S3FileStorage,
+  supportsPresignedUpload,
+} from "../src/services/s3-audio-storage.service";
+import { wav } from "./helpers/audio";
+import { createUser, describeDb, tempStorage } from "./helpers/db";
+import { startFakeS3 } from "./helpers/fake-s3";
 
 describeDb("Prayer request service", ({ db }) => {
   let clock = new Date("2026-12-06T12:00:00.000Z");
@@ -14,7 +21,12 @@ describeDb("Prayer request service", ({ db }) => {
 
   async function create(
     ownerId: string,
-    input: Partial<{ title: string; category: string; text: string; anonymous: boolean }> = {},
+    input: Partial<{
+      title: string;
+      category: string;
+      text: string;
+      anonymous: boolean;
+    }> = {},
   ) {
     return service().create({
       ownerId,
@@ -27,15 +39,28 @@ describeDb("Prayer request service", ({ db }) => {
 
   it("creates a durable thread and its initial 24-hour round", async () => {
     const owner = await createUser(db(), "Private Reader");
-    await db().user.update({ where: { id: owner.id }, data: { city: "Davao", country: "Philippines" } });
+    await db().user.update({
+      where: { id: owner.id },
+      data: { city: "Davao", country: "Philippines" },
+    });
 
-    const prayer = await create(owner.id, { anonymous: true, category: "Care for a parent" });
-    const thread = await db().prayerRequest.findUniqueOrThrow({ where: { id: prayer.id }, include: { rounds: true } });
+    const prayer = await create(owner.id, {
+      anonymous: true,
+      category: "Care for a parent",
+    });
+    const thread = await db().prayerRequest.findUniqueOrThrow({
+      where: { id: prayer.id },
+      include: { rounds: true },
+    });
 
     expect(prayer.requester).to.deep.equal({ name: "Anonymous", location: "" });
     expect(prayer.roundId).to.be.a("string").and.not.equal("");
     expect(prayer.expiresAt).to.equal("2026-12-07T12:00:00.000Z");
-    expect(thread).to.include({ ownerId: owner.id, text: "We need strength.", category: "Care for a parent" });
+    expect(thread).to.include({
+      ownerId: owner.id,
+      text: "We need strength.",
+      category: "Care for a parent",
+    });
     expect(thread.rounds).to.have.lengthOf(1);
     expect(thread.rounds[0]).to.deep.include({
       id: prayer.roundId,
@@ -48,8 +73,15 @@ describeDb("Prayer request service", ({ db }) => {
 
   it("returns active rounds on the wall and searches title, text, category, public author, and public place", async () => {
     const owner = await createUser(db(), "Grace Reader");
-    await db().user.update({ where: { id: owner.id }, data: { city: "Cebu", country: "Philippines" } });
-    await create(owner.id, { title: "Interview tomorrow", category: "Work transition", text: "Please pray for peace." });
+    await db().user.update({
+      where: { id: owner.id },
+      data: { city: "Cebu", country: "Philippines" },
+    });
+    await create(owner.id, {
+      title: "Interview tomorrow",
+      category: "Work transition",
+      text: "Please pray for peace.",
+    });
 
     for (const query of ["interview", "peace", "transition", "grace", "cebu"]) {
       const wall = await service().wall({
@@ -61,13 +93,19 @@ describeDb("Prayer request service", ({ db }) => {
         page: 1,
         pageSize: 50,
       });
-      expect(wall.items.map(item => item.title), query).to.deep.equal(["Interview tomorrow"]);
+      expect(
+        wall.items.map((item) => item.title),
+        query,
+      ).to.deep.equal(["Interview tomorrow"]);
     }
   });
 
   it("does not search anonymous owners' private profile fields", async () => {
     const owner = await createUser(db(), "Private Reader");
-    await db().user.update({ where: { id: owner.id }, data: { city: "Manila", country: "Philippines" } });
+    await db().user.update({
+      where: { id: owner.id },
+      data: { city: "Manila", country: "Philippines" },
+    });
     await create(owner.id, { anonymous: true, title: "Private concern" });
 
     const wall = await service().wall({
@@ -85,7 +123,9 @@ describeDb("Prayer request service", ({ db }) => {
 
   it("retains an expired thread for its owner while excluding its expired round from the wall", async () => {
     const owner = await createUser(db());
-    const created = await create(owner.id, { text: "This text must be retained." });
+    const created = await create(owner.id, {
+      text: "This text must be retained.",
+    });
     clock = new Date(clock.getTime() + 24 * 60 * 60 * 1000);
 
     const wall = await service().wall({
@@ -97,8 +137,20 @@ describeDb("Prayer request service", ({ db }) => {
       page: 1,
       pageSize: 50,
     });
-    const mine = await service().mine({ ownerId: owner.id, page: 1, pageSize: 50 });
+    const mine = await service().mine({
+      ownerId: owner.id,
+      page: 1,
+      pageSize: 50,
+    });
 
+    const active = await service().mine({
+      ownerId: owner.id,
+      activeOnly: true,
+      page: 1,
+      pageSize: 50,
+    });
+    expect(active.items).to.be.empty;
+    expect(active.total).to.equal(0);
     expect(wall.items).to.deep.equal([]);
     expect(mine.items).to.have.lengthOf(1);
     expect(mine.items[0]).to.deep.include({
@@ -107,7 +159,9 @@ describeDb("Prayer request service", ({ db }) => {
       status: "expired",
       text: "This text must be retained.",
     });
-    expect(await db().prayerRequest.findUnique({ where: { id: created.id } })).to.not.equal(null);
+    expect(
+      await db().prayerRequest.findUnique({ where: { id: created.id } }),
+    ).to.not.equal(null);
   });
 
   it("documents R1 zero-count behavior for both count filters and saved/not-prayed filters", async () => {
@@ -152,8 +206,15 @@ describeDb("Prayer request service", ({ db }) => {
 
   it("uses stable ID tie-breaking for equal-timestamp pages", async () => {
     const owner = await createUser(db());
-    const created = await Promise.all([create(owner.id, { title: "One" }), create(owner.id, { title: "Two" }), create(owner.id, { title: "Three" })]);
-    const expected = created.map(item => item.roundId).sort().reverse();
+    const created = await Promise.all([
+      create(owner.id, { title: "One" }),
+      create(owner.id, { title: "Two" }),
+      create(owner.id, { title: "Three" }),
+    ]);
+    const expected = created
+      .map((item) => item.roundId)
+      .sort()
+      .reverse();
 
     const first = await service().wall({
       viewerId: owner.id,
@@ -174,8 +235,45 @@ describeDb("Prayer request service", ({ db }) => {
       pageSize: 2,
     });
 
-    expect([...first.items, ...second.items].map(item => item.roundId)).to.deep.equal(expected);
+    expect(
+      [...first.items, ...second.items].map((item) => item.roundId),
+    ).to.deep.equal(expected);
     expect(first.total).to.equal(3);
+  });
+
+  it("keeps all 25 wall requests in globally newest-first order across pages", async () => {
+    const owners = await Promise.all(
+      Array.from({ length: 25 }, (_, index) =>
+        createUser(db(), `Wall owner ${index}`),
+      ),
+    );
+    const created = [];
+    for (const [index, owner] of owners.entries()) {
+      clock = new Date(clock.getTime() + 1000);
+      created.push(await create(owner.id, { title: `Request ${index}` }));
+    }
+
+    const pages = [];
+    for (const page of [1, 2, 3]) {
+      pages.push(
+        await service().wall({
+          viewerId: owners[0].id,
+          sort: "newest",
+          saved: false,
+          notPrayedToday: false,
+          page,
+          pageSize: 10,
+        }),
+      );
+    }
+
+    const items = pages.flatMap((page) => page.items);
+    expect(items).to.have.length(25);
+    expect(items.map((item) => item.roundId)).to.deep.equal(
+      created.map((item) => item.roundId).reverse(),
+    );
+    expect(new Set(items.map((item) => item.id)).size).to.equal(25);
+    expect(pages.map((page) => page.total)).to.deep.equal([25, 25, 25]);
   });
 
   it("enforces MAXOPEN for zero, one, two, and three existing open requests", async () => {
@@ -194,17 +292,29 @@ describeDb("Prayer request service", ({ db }) => {
 
     expect(error).to.be.instanceOf(PrayerRequestError);
     expect(error).to.include({ status: 409, code: "open_request_limit" });
-    expect(await db().prayerRound.count({ where: { request: { ownerId: owner.id } } })).to.equal(3);
+    expect(
+      await db().prayerRound.count({
+        where: { request: { ownerId: owner.id } },
+      }),
+    ).to.equal(3);
   });
 
   it("does not count expired rounds toward MAXOPEN and isolates each owner's cap", async () => {
     const firstOwner = await createUser(db());
     const secondOwner = await createUser(db());
-    await Promise.all([create(firstOwner.id), create(firstOwner.id), create(firstOwner.id)]);
+    await Promise.all([
+      create(firstOwner.id),
+      create(firstOwner.id),
+      create(firstOwner.id),
+    ]);
 
     clock = new Date(clock.getTime() + 24 * 60 * 60 * 1000);
-    const afterExpiry = await create(firstOwner.id, { title: "Available after expiry" });
-    const secondOwnerRequest = await create(secondOwner.id, { title: "Another owner's first request" });
+    const afterExpiry = await create(firstOwner.id, {
+      title: "Available after expiry",
+    });
+    const secondOwnerRequest = await create(secondOwner.id, {
+      title: "Another owner's first request",
+    });
 
     expect(afterExpiry.title).to.equal("Available after expiry");
     expect(secondOwnerRequest.title).to.equal("Another owner's first request");
@@ -219,11 +329,22 @@ describeDb("Prayer request service", ({ db }) => {
       create(owner.id, { title: "Concurrent four" }),
     ]);
 
-    expect(results.filter(result => result.status === "fulfilled")).to.have.lengthOf(3);
-    const rejected = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).to.have.lengthOf(3);
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
     expect(rejected).to.have.lengthOf(1);
-    expect(rejected[0].reason).to.include({ status: 409, code: "open_request_limit" });
-    expect(await db().prayerRound.count({ where: { request: { ownerId: owner.id } } })).to.equal(3);
+    expect(rejected[0].reason).to.include({
+      status: 409,
+      code: "open_request_limit",
+    });
+    expect(
+      await db().prayerRound.count({
+        where: { request: { ownerId: owner.id } },
+      }),
+    ).to.equal(3);
   });
 
   it("deduplicates Wall categories without exposing requester identity", async () => {
@@ -243,12 +364,19 @@ describeDb("Prayer request service", ({ db }) => {
     });
 
     expect(wall.categories).to.deep.equal(["Care"]);
-    expect(wall.items.find(item => item.anonymous)?.requester).to.deep.equal({ name: "Anonymous", location: "" });
+    expect(wall.items.find((item) => item.anonymous)?.requester).to.deep.equal({
+      name: "Anonymous",
+      location: "",
+    });
   });
 
   it("returns completed history grouped by durable request, with ordered rounds and retained text", async () => {
     const owner = await createUser(db());
-    const created = await create(owner.id, { title: "Keep this request", text: "Keep this text.", anonymous: true });
+    const created = await create(owner.id, {
+      title: "Keep this request",
+      text: "Keep this text.",
+      anonymous: true,
+    });
     await db().prayerRound.create({
       data: {
         requestId: created.id,
@@ -259,7 +387,11 @@ describeDb("Prayer request service", ({ db }) => {
     });
     clock = new Date(clock.getTime() + 26 * 60 * 60 * 1000);
 
-    const history = await service().history({ ownerId: owner.id, page: 1, pageSize: 20 });
+    const history = await service().history({
+      ownerId: owner.id,
+      page: 1,
+      pageSize: 20,
+    });
 
     expect(history).to.deep.include({ total: 1, page: 1, pageSize: 20 });
     expect(history.items[0]).to.include({
@@ -271,28 +403,284 @@ describeDb("Prayer request service", ({ db }) => {
       answered: false,
       postedToday: false,
     });
-    expect(history.items[0].rounds.map(round => round.roundNumber)).to.deep.equal([1, 2]);
+    expect(
+      history.items[0].rounds.map((round) => round.roundNumber),
+    ).to.deep.equal([1, 2]);
     for (const round of history.items[0].rounds) {
-      expect(round).to.deep.include({ status: "expired", prayerCount: 0, answeredAt: null, prayers: [] });
+      expect(round).to.deep.include({
+        status: "expired",
+        prayerCount: 0,
+        answeredAt: null,
+        prayers: [],
+      });
     }
-    expect(history.items[0]).to.not.have.any.keys("ownerId", "requester", "owner");
+    expect(history.items[0]).to.not.have.any.keys(
+      "ownerId",
+      "requester",
+      "owner",
+    );
   });
 
   it("paginates completed history by request and does not expose another owner's history", async () => {
     const owner = await createUser(db());
     const stranger = await createUser(db());
-    await Promise.all([create(owner.id, { title: "First" }), create(owner.id, { title: "Second" }), create(owner.id, { title: "Third" })]);
+    await Promise.all([
+      create(owner.id, { title: "First" }),
+      create(owner.id, { title: "Second" }),
+      create(owner.id, { title: "Third" }),
+    ]);
     await create(stranger.id, { title: "Private to stranger" });
     clock = new Date(clock.getTime() + 24 * 60 * 60 * 1000);
 
-    const first = await service().history({ ownerId: owner.id, page: 1, pageSize: 2 });
-    const second = await service().history({ ownerId: owner.id, page: 2, pageSize: 2 });
-    const strangerHistory = await service().history({ ownerId: stranger.id, page: 1, pageSize: 20 });
+    const first = await service().history({
+      ownerId: owner.id,
+      page: 1,
+      pageSize: 2,
+    });
+    const second = await service().history({
+      ownerId: owner.id,
+      page: 2,
+      pageSize: 2,
+    });
+    const strangerHistory = await service().history({
+      ownerId: stranger.id,
+      page: 1,
+      pageSize: 20,
+    });
 
     expect(first.total).to.equal(3);
-    expect([...first.items, ...second.items].map(item => item.id)).to.have.members(
-      (await service().mine({ ownerId: owner.id, page: 1, pageSize: 50 })).items.map(item => item.id),
+    expect(
+      [...first.items, ...second.items].map((item) => item.id),
+    ).to.have.members(
+      (
+        await service().mine({ ownerId: owner.id, page: 1, pageSize: 50 })
+      ).items.map((item) => item.id),
     );
-    expect(strangerHistory.items.map(item => item.title)).to.deep.equal(["Private to stranger"]);
+    expect(strangerHistory.items.map((item) => item.title)).to.deep.equal([
+      "Private to stranger",
+    ]);
+  });
+  it("retains the same participant across rounds and removes audio at its individual deadline", async () => {
+    const { storage, files } = tempStorage();
+    const prayers = createPrayerRequestService({
+      db,
+      now: () => clock,
+      storage,
+    });
+    const owner = await createUser(db());
+    const partner = await createUser(db());
+    const thread = await prayers.createVoice(
+      { ownerId: owner.id, title: "Family", category: "Care", anonymous: true },
+      wav(3000),
+    );
+    clock = new Date(clock.getTime() + 3600000);
+    const attempts = await Promise.allSettled(
+      [1, 2].map(() =>
+        prayers.reply(thread.id, thread.roundId, partner.id, wav(2000)),
+      ),
+    );
+    expect(attempts.filter((a) => a.status === "fulfilled")).to.have.length(1);
+    const mine = await prayers.mine({
+      ownerId: owner.id,
+      page: 1,
+      pageSize: 50,
+    });
+    const voice = mine.items[0].prayers[0];
+    expect(mine.items[0].prayerCount).to.equal(1);
+    await prayers.save(thread.id, partner.id, true);
+    const query = {
+      viewerId: partner.id,
+      sort: "newest" as const,
+      saved: true,
+      notPrayedToday: false,
+      page: 1,
+      pageSize: 50,
+      minPrayerCount: 1,
+    };
+    expect((await prayers.wall(query)).total).to.equal(1);
+    expect(
+      (await prayers.wall({ ...query, notPrayedToday: true })).total,
+    ).to.equal(0);
+    clock = new Date(thread.expiresAt);
+    await prayers.purgeExpiredAudio();
+    expect(files()).to.have.length(1);
+    expect((await prayers.audio(voice.id, owner.id, true)).bytes).to.deep.equal(
+      wav(2000),
+    );
+    const reopened = await prayers.reopen(thread.id, owner.id);
+    expect(reopened.roundNumber).to.equal(2);
+    expect(reopened.prayerCount).to.equal(0);
+    await prayers.reply(thread.id, reopened.roundId, partner.id, wav(1000));
+    const history = await prayers.history({
+      ownerId: owner.id,
+      page: 1,
+      pageSize: 50,
+    });
+    expect(history.items[0].people).to.equal(1);
+    expect(history.items[0].rounds).to.have.length(2);
+    clock = new Date(voice.audioExpiresAt);
+    await prayers.purgeExpiredAudio();
+    expect(files()).to.have.length(1);
+    await prayers.answered(thread.id, owner.id);
+    expect((await prayers.wall(query)).total).to.equal(0);
+    expect(
+      (await prayers.history({ ownerId: owner.id, page: 1, pageSize: 50 }))
+        .items[0].answered,
+    ).to.equal(true);
+    clock = new Date(reopened.expiresAt);
+    await prayers.purgeExpiredAudio();
+    expect(files()).to.be.empty;
+  });
+
+  it("stores and serves voice prayers through S3 exactly as it does on local disk, proxied and never gaining a direct upload path", async () => {
+    const fakeS3 = await startFakeS3();
+    try {
+      const storage = new S3FileStorage(
+        fakeS3.bucket,
+        fakeS3.client,
+        new LocalFileStorage(tempStorage().dir),
+        "verse-recordings/prayers/",
+      );
+      expect(
+        supportsPresignedUpload(storage),
+        "Prayer's S3 storage must never gain presigned-upload capability",
+      ).to.equal(false);
+
+      const prayers = createPrayerRequestService({
+        db,
+        now: () => clock,
+        storage,
+      });
+      const owner = await createUser(db());
+      const partner = await createUser(db());
+
+      const thread = await prayers.createVoice(
+        {
+          ownerId: owner.id,
+          title: "Family",
+          category: "Care",
+          anonymous: false,
+        },
+        wav(3000),
+      );
+      expect(thread.requestAudioUrl).to.equal(
+        `/v1/prayers/rounds/${thread.roundId}/audio`,
+      );
+      expect(
+        [...fakeS3.objects.keys()].some((k) =>
+          k.startsWith(`/${fakeS3.bucket}/verse-recordings/prayers/`),
+        ),
+      ).to.equal(true);
+
+      await prayers.reply(thread.id, thread.roundId, partner.id, wav(2000));
+      const mine = await prayers.mine({
+        ownerId: owner.id,
+        page: 1,
+        pageSize: 50,
+      });
+      const voice = mine.items[0].prayers[0];
+      expect(voice.audioUrl).to.equal(
+        `/v1/prayers/recordings/${voice.id}/audio`,
+      );
+
+      const requestAudio = await prayers.audio(thread.roundId, owner.id, false);
+      expect(requestAudio.bytes).to.deep.equal(wav(3000));
+      const voiceAudio = await prayers.audio(voice.id, partner.id, true);
+      expect(voiceAudio.bytes).to.deep.equal(wav(2000));
+
+      // 24h expiry still deletes the actual S3 object, not just the local fallback's file.
+      const objectsBefore = fakeS3.objects.size;
+      clock = new Date(thread.expiresAt);
+      await prayers.purgeExpiredAudio();
+      expect(fakeS3.objects.size).to.be.lessThan(objectsBefore);
+    } finally {
+      await fakeS3.close();
+    }
+  });
+
+  it("pages every response in deterministic order with real contributor profiles and scoped ended-round access", async () => {
+    const { storage } = tempStorage();
+    const prayers = createPrayerRequestService({
+      db,
+      now: () => clock,
+      storage,
+    });
+    const owner = await createUser(db(), "Request owner");
+    const contributors = await Promise.all(
+      Array.from({ length: 25 }, (_, i) =>
+        createUser(db(), `Contributor ${i + 1}`),
+      ),
+    );
+    const thread = await prayers.create({
+      ownerId: owner.id,
+      title: "Family",
+      category: "Care",
+      text: "Please pray for us.",
+      anonymous: false,
+    });
+    for (const contributor of contributors) {
+      clock = new Date(clock.getTime() + 1000);
+      await prayers.reply(thread.id, thread.roundId, contributor.id, wav(1000));
+    }
+    const preview = await prayers.wall({
+      viewerId: owner.id,
+      sort: "newest",
+      saved: false,
+      notPrayedToday: false,
+      page: 1,
+      pageSize: 50,
+    });
+    expect(preview.items[0].prayers).to.have.length(8);
+    expect(preview.items[0].prayerCount).to.equal(25);
+
+    const pages = [];
+    for (const page of [1, 2, 3]) {
+      pages.push(
+        await prayers.responses({
+          requestId: thread.id,
+          roundId: thread.roundId,
+          viewerId: owner.id,
+          page,
+          pageSize: 10,
+        }),
+      );
+    }
+    const allResponses = pages.flatMap((page) => page.items);
+    expect(pages.map((page) => page.total)).to.deep.equal([25, 25, 25]);
+    expect(allResponses).to.have.length(25);
+    expect(new Set(allResponses.map((voice) => voice.id)).size).to.equal(25);
+    expect(allResponses.map((voice) => voice.responder.name)).to.deep.equal(
+      contributors.map((contributor) => contributor.displayName),
+    );
+    const first = pages[0];
+    expect(first.items[0].audioUrl).to.equal(
+      `/v1/prayers/recordings/${first.items[0].id}/audio`,
+    );
+    expect(first.items[0].contributor.id).to.be.a("string");
+
+    clock = new Date(thread.expiresAt);
+    const stranger = await createUser(db());
+    let strangerError: unknown;
+    try {
+      await prayers.responses({
+        requestId: thread.id,
+        roundId: thread.roundId,
+        viewerId: stranger.id,
+        page: 1,
+        pageSize: 7,
+      });
+    } catch (error) {
+      strangerError = error;
+    }
+    expect(strangerError).to.be.instanceOf(PrayerRequestError);
+    expect((strangerError as PrayerRequestError).status).to.equal(404);
+    const ownerAfterExpiry = await prayers.responses({
+      requestId: thread.id,
+      roundId: thread.roundId,
+      viewerId: owner.id,
+      page: 1,
+      pageSize: 10,
+    });
+    expect(ownerAfterExpiry.total).to.equal(25);
   });
 });

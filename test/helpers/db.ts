@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { LocalAudioStorage } from "../../src/services/audio-storage.service";
+import { LocalFileStorage } from "../../src/services/audio-storage.service";
 import { assertDisposableTestDatabase, testDatabaseDecision, UnsafeTestDatabaseError } from "./test-database";
 
 /**
@@ -72,5 +72,5 @@ export async function createUser(db: PrismaClient, displayName: string | null = 
 /** Audio storage in a fresh temporary folder. */
 export function tempStorage() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "voice-overs-"));
-  return { dir, storage: new LocalAudioStorage(dir), files: () => fs.readdirSync(dir) };
+  return { dir, storage: new LocalFileStorage(dir), files: () => fs.readdirSync(dir) };
 }

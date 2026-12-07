@@ -6,6 +6,7 @@ export const PRAYER_TITLE_MAX = 60;
 export const PRAYER_TEXT_MAX = 400;
 export const PRAYER_CATEGORY_MAX = 60;
 export const PRAYER_PAGE_SIZE_MAX = 50;
+export const PRAYER_VOICE_PREVIEW_SIZE = 8;
 export const MAX_OPEN_PRAYER_REQUESTS = 3;
 
 export type PrayerSort = (typeof prayerSorts)[number];
@@ -26,13 +27,13 @@ export type PrayerRequestView = {
   dayStartedAt: string;
   expiresAt: string;
   status: PrayerRoundStatus;
-  prayerCount: 0;
-  full: false;
-  saved: false;
-  prayedToday: false;
-  requestAudioUrl: null;
-  requestDurationMs: null;
-  prayers: [];
+  prayerCount: number;
+  full: boolean;
+  saved: boolean;
+  prayedToday: boolean;
+  requestAudioUrl: string | null;
+  requestDurationMs: number | null;
+  prayers: PrayerVoiceView[];
 };
 
 export type PrayerPage = {
@@ -43,20 +44,38 @@ export type PrayerPage = {
   pageSize: number;
 };
 
-/**
- * R1 has no voice prayers, participant records, answered state, or Pray Again. These fields
- * nevertheless make its retained request and round data truthful and directly consumable by the
- * existing mobile History parser.
- */
+export type PrayerVoicePage = {
+  items: PrayerVoiceView[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
+export type PrayerVoiceView = {
+  id: string;
+  requestId: string;
+  roundId: string;
+  contributor: { id: string | null; name: string };
+  responder: { name: string; location: string };
+  durationMs: number;
+  mimeType: string;
+  createdAt: string;
+  audioExpiresAt: string;
+  audioAvailable: boolean;
+  audioUrl: string | null;
+  mine: boolean;
+  transcript: null;
+};
+
 export type PrayerHistoryRound = {
   id: string;
   roundNumber: number;
   startedAt: string;
   expiresAt: string;
   status: PrayerRoundStatus;
-  prayerCount: 0;
-  answeredAt: null;
-  prayers: [];
+  prayerCount: number;
+  answeredAt: string | null;
+  prayers: PrayerVoiceView[];
 };
 
 export type PrayerHistoryEntry = {
@@ -64,13 +83,13 @@ export type PrayerHistoryEntry = {
   title: string;
   category: string;
   kind: PrayerRequestKind;
-  text: string;
+  text: string | null;
   anonymous: boolean;
   createdAt: string;
-  people: 0;
-  prayerIds: [];
-  answered: false;
-  postedToday: false;
+  people: number;
+  prayerIds: string[];
+  answered: boolean;
+  postedToday: boolean;
   rounds: PrayerHistoryRound[];
 };
 

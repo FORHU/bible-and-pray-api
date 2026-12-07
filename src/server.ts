@@ -1,11 +1,12 @@
 // src/server.ts
+import prayers from "./services/prayer-request.service";
 import app from "./app";
 
 import { PORT } from "./config";
 import setup from "./setup";
 import { connectToDatabase, disconnectFromDatabase } from "./utils/prisma";
 import { startApplication } from "./utils/application-startup";
-import { describeDatabaseTarget, validateEnvironment } from "./utils/environment";
+import { describeAudioStorageTarget, describeDatabaseTarget, validateEnvironment } from "./utils/environment";
 import { shutdownServer } from "./utils/shutdown";
 
 const start = async () => {
@@ -20,6 +21,7 @@ const start = async () => {
       app.listen(PORT, () => {
         // The database is named without its credentials, so a log cannot leak the password.
         console.log(`Server is running on http://localhost:${PORT}, using ${describeDatabaseTarget(process.env)}`);
+        console.log(`Audio storage: ${describeAudioStorageTarget(process.env)}`);
       }),
     reportWarning: (message) => {
       console.warn(`Configuration warning: ${message}`);
@@ -32,11 +34,28 @@ const start = async () => {
 
   if (!server) return;
 
+  let cleaning = false;
+  async function purgePrayerAudio() {
+    if (cleaning) return;
+    cleaning = true;
+    try {
+      await prayers.purgeExpiredAudio();
+    } catch (error) {
+      console.error("Prayer recording cleanup failed", error);
+    } finally {
+      cleaning = false;
+    }
+  }
+  void purgePrayerAudio();
+  const cleanupTimer = setInterval(purgePrayerAudio, 60_000);
+  cleanupTimer.unref();
+
   let isShuttingDown = false;
 
   const shutdown = async (signal: string) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
+    clearInterval(cleanupTimer);
 
     console.log(`Received ${signal}; shutting down.`);
     try {
