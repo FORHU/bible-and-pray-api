@@ -113,8 +113,8 @@ export const prayerRequestRepository = (db: Db) => ({
       take: input.pageSize,
       orderBy:
         input.sort === "endingSoon"
-          ? [{ expiresAt: "asc" }, { requestId: "asc" }]
-          : [{ request: { createdAt: "desc" } }, { requestId: "desc" }],
+          ? [{ expiresAt: "asc" }, { id: "asc" }]
+          : [{ startedAt: "desc" }, { id: "desc" }],
       include: withRequestPreview(input.viewerId),
     });
   },
