@@ -120,6 +120,9 @@ jobs:
           PAYMENT_WEBHOOK_SECRET: ${{ secrets.PAYMENT_WEBHOOK_SECRET }}
           ACCESS_TOKEN_EXPIRY: ${{ vars.ACCESS_TOKEN_EXPIRY }}
           REFRESH_TOKEN_EXPIRY: ${{ vars.REFRESH_TOKEN_EXPIRY }}
+          # Comma-separated browser origins. Unset leaves the API open to uncredentialed
+          # browser calls; setting it is what turns credentialed cross-origin on.
+          CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
           PAYMENT_PROVIDER: ${{ vars.PAYMENT_PROVIDER }}
           VOICE_OVER_MAX_BYTES: ${{ vars.VOICE_OVER_MAX_BYTES }}
           VOICE_OVER_MAX_SECONDS: ${{ vars.VOICE_OVER_MAX_SECONDS }}
@@ -141,7 +144,7 @@ jobs:
 
           for k in ACCESS_TOKEN_SECRET REFRESH_TOKEN_SECRET SECRET_KEY \
                    PAYMENT_WEBHOOK_SECRET PAYMENT_PROVIDER \
-                   ACCESS_TOKEN_EXPIRY REFRESH_TOKEN_EXPIRY \
+                   ACCESS_TOKEN_EXPIRY REFRESH_TOKEN_EXPIRY CORS_ORIGINS \
                    VOICE_OVER_MAX_BYTES VOICE_OVER_MAX_SECONDS \
                    VOICE_OVER_FLAG_THRESHOLD TZ; do
             v="${!k:-}"
