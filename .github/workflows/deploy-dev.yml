@@ -1,0 +1,260 @@
+name: Deploy Dev
+
+# FORHU/bible-and-pray-api → the shared dev host (ap-southeast-1).
+#
+# One EC2 instance runs every project's dev environment. This workflow owns only its own
+# container; it cannot touch another project's, and the deploy role cannot reach any host
+# but this one.
+#
+# BEFORE THE FIRST RUN
+#   1. Repository variable:
+#        AWS_DEV_DEPLOY_ROLE_ARN = arn:aws:iam::617163942417:role/forhu-deploy
+#      A new name on purpose: AWS_DEPLOY_ROLE_ARN already points at production in several
+#      repos, and in gate-closes-api it switches the deploy target.
+#   2. `dev` environment secrets: ACCESS_TOKEN_SECRET and REFRESH_TOKEN_SECRET. Without
+#      either, src/utils/environment.ts refuses the start rather than answering 401 on
+#      every authenticated request. SECRET_KEY is a warning, not an error, but leaving it
+#      unset turns off the service-to-service "scoped-auth" header.
+#   3. DATABASE_URL is NOT set here. It comes from the host, in
+#      /opt/forhu-dev/credentials/bible-and-pray.env, and is merged in at deploy time.
+#      Setting it here would override the shared value and point the app at the wrong
+#      database — which in production reads as data loss, not as a config error.
+#   4. HOST_PORT is allocated per project and must not change; see
+#      /etc/caddy/sites/00-PORTS.md on the box. APP_PORT must match PORT in src/config.ts.
+
+on:
+  # Dev tracks main. Without this the dev container only changes when somebody remembers to
+  # dispatch, and it silently falls behind.
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or SHA to deploy"
+        required: true
+        default: main
+
+concurrency:
+  group: forhu-dev-bible-and-pray
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-1
+  ACCOUNT_ID: "617163942417"
+  INSTANCE_ID: i-0f95a93145ea25e7a
+  ECR_REPOSITORY: bible-and-pray-api
+  CONTAINER: bible-and-pray-api
+  NETWORK: forhu-dev
+  HOST_PORT: "4100"
+  APP_PORT: "3001"
+  ENV_PARAM: /forhu-dev/bible-and-pray-api/env
+  SHARED_ENV: /opt/forhu-dev/credentials/bible-and-pray.env
+  MERGED_ENV: /opt/forhu-dev/bible-and-pray-api.env
+  # Voice-over uploads. src/services/audio-storage.service.ts writes them to the local
+  # filesystem, so without a host directory behind it every redeploy discards the audio and
+  # leaves VoiceOver rows pointing at keys that no longer resolve.
+  STORAGE_DIR: /opt/forhu-dev/bible-and-pray-storage
+
+jobs:
+  deploy:
+    name: Build and deploy (bible-and-pray dev)
+    # Native arm64: the host is Graviton. An image built on ubuntu-latest is amd64, pulls
+    # cleanly, then dies with "exec format error". Do not cross-build under QEMU — Node and
+    # Prisma builds take hours and look hung.
+    runs-on: ubuntu-24.04-arm
+    # The name has to match exactly: naming one that does not exist does not fail. GitHub
+    # creates an empty environment and every secret resolves to a blank string, which
+    # surfaces later as a refused start rather than as a configuration error.
+    environment: dev
+
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref_name }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_DEPLOY_ROLE_ARN || 'arn:aws:iam::617163942417:role/forhu-deploy' }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Resolve image tag
+        id: tag
+        run: |
+          # dev- prefix so a dev image can never be mistaken for, or overwrite, a production
+          # tag in the same ECR repository.
+          echo "tag=dev-$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "registry=${{ env.ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com" >> "$GITHUB_OUTPUT"
+
+      - name: Login to Amazon ECR
+        run: |
+          aws ecr get-login-password --region "${{ env.AWS_REGION }}" \
+            | docker login --username AWS --password-stdin "${{ steps.tag.outputs.registry }}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          platforms: linux/arm64
+          provenance: false
+          tags: ${{ steps.tag.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.tag }}
+
+      # This project's own config and secrets. DATABASE_URL is deliberately absent — see the
+      # header. Anything unset is omitted rather than written empty: an empty value reads as
+      # configured and silently disables whatever consumes it.
+      - name: Publish project env to Parameter Store
+        env:
+          ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
+          REFRESH_TOKEN_SECRET: ${{ secrets.REFRESH_TOKEN_SECRET }}
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          PAYMENT_WEBHOOK_SECRET: ${{ secrets.PAYMENT_WEBHOOK_SECRET }}
+          ACCESS_TOKEN_EXPIRY: ${{ vars.ACCESS_TOKEN_EXPIRY }}
+          REFRESH_TOKEN_EXPIRY: ${{ vars.REFRESH_TOKEN_EXPIRY }}
+          PAYMENT_PROVIDER: ${{ vars.PAYMENT_PROVIDER }}
+          VOICE_OVER_MAX_BYTES: ${{ vars.VOICE_OVER_MAX_BYTES }}
+          VOICE_OVER_MAX_SECONDS: ${{ vars.VOICE_OVER_MAX_SECONDS }}
+          VOICE_OVER_FLAG_THRESHOLD: ${{ vars.VOICE_OVER_FLAG_THRESHOLD }}
+          TZ: ${{ vars.TZ }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          # Only what this workflow owns is written unconditionally. AUDIO_STORAGE_DIR is
+          # fixed here rather than left to the default so it always matches the path the
+          # container mounts a host directory on.
+          {
+            printf 'NODE_ENV=production\n'
+            printf 'PORT=%s\n' "${{ env.APP_PORT }}"
+            printf 'AWS_REGION=%s\n' "${{ env.AWS_REGION }}"
+            printf 'AUDIO_STORAGE_DIR=/app/storage/audio\n'
+          } > env.tmp
+
+          for k in ACCESS_TOKEN_SECRET REFRESH_TOKEN_SECRET SECRET_KEY \
+                   PAYMENT_WEBHOOK_SECRET PAYMENT_PROVIDER \
+                   ACCESS_TOKEN_EXPIRY REFRESH_TOKEN_EXPIRY \
+                   VOICE_OVER_MAX_BYTES VOICE_OVER_MAX_SECONDS \
+                   VOICE_OVER_FLAG_THRESHOLD TZ; do
+            v="${!k:-}"
+            if [ -n "$v" ]; then printf '%s=%s\n' "$k" "$v" >> env.tmp; fi
+          done
+
+          # Caught here rather than at container start: the app refuses to boot without
+          # these two, and a crash-looping container is a slower way to learn it.
+          for required in ACCESS_TOKEN_SECRET REFRESH_TOKEN_SECRET; do
+            grep -q "^${required}=" env.tmp || {
+              echo "::error::${required} is not set on the dev environment. src/utils/environment.ts refuses to start without it."
+              exit 1
+            }
+          done
+
+          echo "::notice::wrote $(grep -c . env.tmp) env keys"
+
+          aws ssm put-parameter \
+            --name "${{ env.ENV_PARAM }}" \
+            --type SecureString --overwrite \
+            --tier Intelligent-Tiering \
+            --value "file://env.tmp" \
+            --region "${{ env.AWS_REGION }}" > /dev/null
+          rm -f env.tmp
+
+      - name: Deploy via SSM
+        id: send
+        env:
+          REGISTRY: ${{ steps.tag.outputs.registry }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          IMAGE="${REGISTRY}/${{ env.ECR_REPOSITORY }}:${TAG}"
+
+          COMMANDS=(
+            "set -euo pipefail"
+            "mkdir -p ${{ env.STORAGE_DIR }}/audio"
+            "cat ${{ env.SHARED_ENV }} > ${{ env.MERGED_ENV }}"
+            "aws ssm get-parameter --name ${{ env.ENV_PARAM }} --with-decryption --region ${{ env.AWS_REGION }} --query Parameter.Value --output text >> ${{ env.MERGED_ENV }}"
+            "chmod 600 ${{ env.MERGED_ENV }}"
+            "aws ecr get-login-password --region ${{ env.AWS_REGION }} | docker login --username AWS --password-stdin ${REGISTRY}"
+            "docker container prune -f || true"
+            "docker image prune -af || true"
+            "docker pull --platform linux/arm64 ${IMAGE}"
+            "docker run --rm --platform linux/arm64 --network ${{ env.NETWORK }} --env-file ${{ env.MERGED_ENV }} --entrypoint npx ${IMAGE} prisma migrate deploy"
+            "docker rm -f ${{ env.CONTAINER }} 2>/dev/null || true"
+            "docker run -d --name ${{ env.CONTAINER }} --restart unless-stopped --platform linux/arm64 --network ${{ env.NETWORK }} --env-file ${{ env.MERGED_ENV }} -v ${{ env.STORAGE_DIR }}:/app/storage -p 127.0.0.1:${{ env.HOST_PORT }}:${{ env.APP_PORT }} ${IMAGE}"
+          )
+
+          # jq builds the JSON, so a quote inside any command cannot break it.
+          PARAMS=$(printf '%s\n' "${COMMANDS[@]}" | jq -R . | jq -sc '{commands: .}')
+
+          CMD_ID=$(aws ssm send-command \
+            --region "${{ env.AWS_REGION }}" \
+            --instance-ids "${{ env.INSTANCE_ID }}" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy ${{ env.CONTAINER }} ${TAG}" \
+            --timeout-seconds 900 \
+            --parameters "${PARAMS}" \
+            --query Command.CommandId --output text)
+
+          echo "command_id=$CMD_ID" >> "$GITHUB_OUTPUT"
+          echo "SSM command: $CMD_ID"
+
+      - name: Wait for the deploy
+        run: |
+          set -uo pipefail
+          STATUS=Pending
+          for i in $(seq 1 90); do
+            STATUS=$(aws ssm get-command-invocation \
+              --region "${{ env.AWS_REGION }}" \
+              --command-id "${{ steps.send.outputs.command_id }}" \
+              --instance-id "${{ env.INSTANCE_ID }}" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            echo "status: $STATUS"
+            case "$STATUS" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 10
+          done
+
+          aws ssm get-command-invocation \
+            --region "${{ env.AWS_REGION }}" \
+            --command-id "${{ steps.send.outputs.command_id }}" \
+            --instance-id "${{ env.INSTANCE_ID }}" \
+            --query '[StandardOutputContent,StandardErrorContent]' --output text
+
+          [ "$STATUS" = "Success" ] || { echo "::error::deploy $STATUS"; exit 1; }
+
+      # The container can report "running" while the process is crash-looping inside it, so
+      # the deploy is not finished until the app answers. GET /v1 is the health route
+      # (src/routes/index.ts).
+      - name: Verify the app answers
+        run: |
+          set -euo pipefail
+          CMD_ID=$(aws ssm send-command \
+            --region "${{ env.AWS_REGION }}" \
+            --instance-ids "${{ env.INSTANCE_ID }}" \
+            --document-name AWS-RunShellScript \
+            --comment "health ${{ env.CONTAINER }}" \
+            --timeout-seconds 300 \
+            --parameters '{"commands":["for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w %{http_code} http://127.0.0.1:${{ env.HOST_PORT }}/v1 || true); [ \"$code\" = 200 ] && { echo healthy; exit 0; }; sleep 3; done; echo \"last code: $code\"; docker logs --tail 50 ${{ env.CONTAINER }}; exit 1"]}' \
+            --query Command.CommandId --output text)
+
+          STATUS=Pending
+          for i in $(seq 1 40); do
+            STATUS=$(aws ssm get-command-invocation --region "${{ env.AWS_REGION }}" \
+              --command-id "$CMD_ID" --instance-id "${{ env.INSTANCE_ID }}" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 5
+          done
+
+          aws ssm get-command-invocation --region "${{ env.AWS_REGION }}" \
+            --command-id "$CMD_ID" --instance-id "${{ env.INSTANCE_ID }}" \
+            --query '[StandardOutputContent,StandardErrorContent]' --output text
+
+          [ "$STATUS" = "Success" ] || { echo "::error::the container is up but /v1 never answered 200"; exit 1; }
