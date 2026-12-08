@@ -141,15 +141,15 @@ describe("Prayer pagination without a database", () => {
           orderBy: unknown;
         }) => {
           expect(args.orderBy).to.deep.equal([
-            { request: { createdAt: "desc" } },
-            { requestId: "desc" },
+            { startedAt: "desc" },
+            { id: "desc" },
           ]);
           requestedPages.push(args.skip / args.take + 1);
           return [...rows]
             .sort(
               (a, b) =>
-                b.request.createdAt.getTime() - a.request.createdAt.getTime() ||
-                b.requestId.localeCompare(a.requestId),
+                b.startedAt.getTime() - a.startedAt.getTime() ||
+                b.id.localeCompare(a.id),
             )
             .slice(args.skip, args.skip + args.take);
         },

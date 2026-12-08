@@ -583,7 +583,7 @@ describeDb("Prayer request service", ({ db }) => {
         `/v1/prayers/recordings/${voice.id}/audio`,
       );
 
-      const requestAudio = await prayers.audio(thread.id, owner.id, false);
+      const requestAudio = await prayers.audio(thread.roundId, owner.id, false);
       expect(requestAudio.bytes).to.deep.equal(wav(3000));
       const voiceAudio = await prayers.audio(voice.id, partner.id, true);
       expect(voiceAudio.bytes).to.deep.equal(wav(2000));
