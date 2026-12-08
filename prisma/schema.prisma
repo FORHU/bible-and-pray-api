@@ -69,6 +69,9 @@ model User {
   prayerRequests PrayerRequest[] @relation("PrayerRequestOwner")
   savedPrayerRequests PrayerSave[]
   prayerParticipants PrayerParticipant[] @relation("PrayerParticipantAccount")
+  circlesOwned Circle[] @relation("CircleOwner")
+  circleMemberships CircleMembership[]
+  circleInvitationsCreated CircleInvite[] @relation("CircleInviteCreator")
 
   @@index([churchId])
   @@map("users")
@@ -82,6 +85,109 @@ model Church {
   users User[]
 
   @@map("churches")
+}
+
+enum CircleVisibility {
+  public
+  private
+
+  @@map("circle_visibility")
+}
+
+enum CircleStatus {
+  active
+  archived
+  suspended
+
+  @@map("circle_status")
+}
+
+enum CircleMembershipRole {
+  owner
+  admin
+  member
+
+  @@map("circle_membership_role")
+}
+
+enum CircleMembershipStatus {
+  active
+  left
+  removed
+
+  @@map("circle_membership_status")
+}
+
+enum CircleInviteType {
+  reusable
+  single_use
+
+  @@map("circle_invite_type")
+}
+
+/// A public or invitation-only group. Circle history is retained; lifecycle operations never
+/// delete the row or its memberships.
+model Circle {
+  id          String         @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  visibility  CircleVisibility
+  status      CircleStatus   @default(active)
+  ownerId     String         @map("owner_id") @db.Uuid
+  language    String?
+  country     String?
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  owner       User               @relation("CircleOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  memberships CircleMembership[]
+  invitations CircleInvite[]
+
+  @@index([ownerId])
+  @@index([visibility, status, createdAt])
+  @@map("circles")
+}
+
+/// One durable row per user and Circle. Leaving and rejoining updates this row so membership
+/// history remains available without creating duplicate identities.
+model CircleMembership {
+  id        String                 @id @default(uuid()) @db.Uuid
+  circleId  String                 @map("circle_id") @db.Uuid
+  userId    String                 @map("user_id") @db.Uuid
+  role      CircleMembershipRole   @default(member)
+  status    CircleMembershipStatus @default(active)
+  joinedAt  DateTime               @default(now()) @map("joined_at")
+  leftAt    DateTime?              @map("left_at")
+  createdAt DateTime               @default(now()) @map("created_at")
+  updatedAt DateTime               @updatedAt @map("updated_at")
+
+  circle Circle @relation(fields: [circleId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([circleId, userId], map: "circle_memberships_one_user_per_circle")
+  @@index([userId, status, joinedAt])
+  @@index([circleId, status, joinedAt])
+  @@map("circle_memberships")
+}
+
+/// Only the SHA-256 hash of a high-entropy generated invitation code is persisted.
+model CircleInvite {
+  id              String          @id @default(uuid()) @db.Uuid
+  circleId        String          @map("circle_id") @db.Uuid
+  codeHash        String          @unique @map("code_hash")
+  type            CircleInviteType
+  expiresAt       DateTime?       @map("expires_at")
+  maxUses         Int?            @map("max_uses")
+  useCount        Int             @default(0) @map("use_count")
+  revokedAt       DateTime?       @map("revoked_at")
+  createdByUserId String          @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  circle        Circle @relation(fields: [circleId], references: [id], onDelete: Restrict)
+  createdByUser User   @relation("CircleInviteCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([circleId, revokedAt, expiresAt])
+  @@map("circle_invites")
 }
 
 enum Role {
