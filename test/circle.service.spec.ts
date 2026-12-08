@@ -303,7 +303,11 @@ describeDb("Circle service", ({ db }) => {
   it("keeps private Circle members and owner roles out of member input and profile responses", async () => {
     const owner = await createUser(db(), "Owner");
     const member = await createUser(db(), "Member name");
+    const ownerJoinedAt = clock;
     const created = await circle(owner.id, "private");
+    // Advance the clock so the owner's membership is unambiguously earlier than the invited
+    // member's, rather than relying on the id tie-break in listMembers' ordering.
+    clock = new Date(clock.getTime() + 1000);
     const invite = await service().createInvite({
       circleId: created.id,
       userId: owner.id,
@@ -326,6 +330,11 @@ describeDb("Circle service", ({ db }) => {
     });
     expect(page.items[0]).to.not.have.property("email");
     expect(page).to.not.have.property("total");
+
+    const ownerMembership = await db().circleMembership.findUniqueOrThrow({
+      where: { circleId_userId: { circleId: created.id, userId: owner.id } },
+    });
+    expect(ownerMembership.joinedAt).to.deep.equal(ownerJoinedAt);
   });
 
   it("rejects owner leave while preserving a member's leave record", async () => {

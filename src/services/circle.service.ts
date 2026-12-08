@@ -176,7 +176,7 @@ export function createCircleService({
           language: input.language?.trim() || null,
           country: input.country?.trim() || null,
         });
-        await transactionRepo.createOwnerMembership(created.id, input.ownerId);
+        await transactionRepo.createOwnerMembership(created.id, input.ownerId, now());
         return created;
       });
       return summary(circle, "owner");

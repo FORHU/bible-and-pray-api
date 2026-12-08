@@ -135,9 +135,9 @@ export const circleRepository = (db: CircleDb) => ({
     };
   },
 
-  createOwnerMembership(circleId: string, userId: string) {
+  createOwnerMembership(circleId: string, userId: string, joinedAt: Date) {
     return db.circleMembership.create({
-      data: { circleId, userId, role: "owner", status: "active" },
+      data: { circleId, userId, role: "owner", status: "active", joinedAt },
     });
   },
 
