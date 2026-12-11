@@ -347,6 +347,158 @@ describeDb("Prayer request service", ({ db }) => {
     ).to.equal(3);
   });
 
+  it("lets the owner cancel their active round, freeing its MAXOPEN slot and leaving it off the Wall", async () => {
+    const owner = await createUser(db());
+    const created = await Promise.all([
+      create(owner.id, { title: "One" }),
+      create(owner.id, { title: "Two" }),
+      create(owner.id, { title: "Three" }),
+    ]);
+
+    const result = await service().cancel(created[0].id, owner.id);
+    expect(result).to.deep.equal({ cancelled: true });
+
+    const round = await db().prayerRound.findUniqueOrThrow({
+      where: { id: created[0].roundId! },
+    });
+    expect(round.status).to.equal("cancelled");
+    expect(round.cancelledAt).to.deep.equal(clock);
+
+    // The freed slot lets a fourth request through immediately.
+    const fourth = await create(owner.id, { title: "Four" });
+    expect(fourth.title).to.equal("Four");
+
+    const wall = await service().wall({
+      viewerId: owner.id,
+      q: "",
+      sort: "newest",
+      saved: false,
+      notPrayedToday: false,
+      page: 1,
+      pageSize: 50,
+    });
+    expect(wall.items.map((item) => item.title)).to.not.include("One");
+
+    const history = await service().history({
+      ownerId: owner.id,
+      page: 1,
+      pageSize: 50,
+    });
+    const cancelledEntry = history.items.find((item) => item.id === created[0].id);
+    expect(cancelledEntry).to.exist;
+    expect(cancelledEntry!.rounds[0]).to.include({ status: "cancelled" });
+  });
+
+  it("does not let another user cancel someone else's request", async () => {
+    const owner = await createUser(db());
+    const other = await createUser(db());
+    const created = await create(owner.id);
+
+    let error: unknown;
+    try {
+      await service().cancel(created.id, other.id);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).to.be.instanceOf(PrayerRequestError);
+    expect(error).to.include({ status: 403, code: "owner_only" });
+  });
+
+  it("cannot cancel a request that has already been answered", async () => {
+    const owner = await createUser(db());
+    const created = await create(owner.id);
+    await service().answered(created.id, owner.id);
+
+    let error: unknown;
+    try {
+      await service().cancel(created.id, owner.id);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).to.be.instanceOf(PrayerRequestError);
+    expect(error).to.include({ status: 409, code: "already_answered" });
+  });
+
+  it("cannot cancel a request whose round has already expired", async () => {
+    const owner = await createUser(db());
+    const created = await create(owner.id);
+    clock = new Date(clock.getTime() + 24 * 60 * 60 * 1000);
+
+    let error: unknown;
+    try {
+      await service().cancel(created.id, owner.id);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).to.be.instanceOf(PrayerRequestError);
+    expect(error).to.include({ status: 409, code: "round_expired" });
+  });
+
+  it("cannot cancel a request that is already cancelled", async () => {
+    const owner = await createUser(db());
+    const created = await create(owner.id);
+    await service().cancel(created.id, owner.id);
+
+    let error: unknown;
+    try {
+      await service().cancel(created.id, owner.id);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).to.be.instanceOf(PrayerRequestError);
+    expect(error).to.include({ status: 409, code: "round_expired" });
+  });
+
+  it("never allows a cancelled round to be reopened, even once its original expiry time has passed", async () => {
+    const owner = await createUser(db());
+    const created = await create(owner.id);
+    await service().cancel(created.id, owner.id);
+
+    let immediateError: unknown;
+    try {
+      await service().reopen(created.id, owner.id);
+    } catch (caught) {
+      immediateError = caught;
+    }
+    expect(immediateError).to.be.instanceOf(PrayerRequestError);
+    expect(immediateError).to.include({ status: 409, code: "round_cancelled" });
+
+    // The regression this guards against: once naturally-expired timing alone would have made an
+    // ordinary round reopenable, a cancelled one must still refuse, regardless of `expiresAt`.
+    clock = new Date(clock.getTime() + 24 * 60 * 60 * 1000);
+    let laterError: unknown;
+    try {
+      await service().reopen(created.id, owner.id);
+    } catch (caught) {
+      laterError = caught;
+    }
+    expect(laterError).to.be.instanceOf(PrayerRequestError);
+    expect(laterError).to.include({ status: 409, code: "round_cancelled" });
+    expect(
+      await db().prayerRound.count({ where: { requestId: created.id } }),
+    ).to.equal(1);
+  });
+
+  it("keeps existing participants and voice responses intact after cancellation", async () => {
+    const owner = await createUser(db());
+    const partner = await createUser(db());
+    const created = await create(owner.id);
+    await service().reply(created.id, created.roundId!, partner.id, wav(1000));
+
+    await service().cancel(created.id, owner.id);
+
+    const round = await db().prayerRound.findUniqueOrThrow({
+      where: { id: created.roundId! },
+      include: { voices: { include: { participant: true } } },
+    });
+    expect(round.voices).to.have.lengthOf(1);
+    expect(round.voices[0].participant.accountId).to.equal(partner.id);
+    expect(round.prayerCount).to.equal(1);
+    expect(
+      await db().prayerParticipant.count({ where: { requestId: created.id } }),
+    ).to.equal(1);
+  });
+
   it("deduplicates Wall categories without exposing requester identity", async () => {
     const firstOwner = await createUser(db(), "First reader");
     const secondOwner = await createUser(db(), "Second reader");
@@ -460,6 +612,20 @@ describeDb("Prayer request service", ({ db }) => {
       "Private to stranger",
     ]);
   });
+  it("creates a voice-only request with no written text, stored and returned as null", async () => {
+    const { storage } = tempStorage();
+    const prayers = createPrayerRequestService({ db, now: () => clock, storage });
+    const owner = await createUser(db());
+    const thread = await prayers.createVoice(
+      { ownerId: owner.id, title: "Alone tonight", category: "Faith", text: null, anonymous: false },
+      wav(3000),
+    );
+    expect(thread.kind).to.equal("voice");
+    expect(thread.text).to.equal(null);
+    const mine = await prayers.mine({ ownerId: owner.id, page: 1, pageSize: 50 });
+    expect(mine.items[0].text).to.equal(null);
+  });
+
   it("retains the same participant across rounds and removes audio at its individual deadline", async () => {
     const { storage, files } = tempStorage();
     const prayers = createPrayerRequestService({
@@ -470,7 +636,7 @@ describeDb("Prayer request service", ({ db }) => {
     const owner = await createUser(db());
     const partner = await createUser(db());
     const thread = await prayers.createVoice(
-      { ownerId: owner.id, title: "Family", category: "Care", anonymous: true },
+      { ownerId: owner.id, title: "Family", category: "Care", text: "Pray for my family", anonymous: true },
       wav(3000),
     );
     clock = new Date(clock.getTime() + 3600000);
@@ -487,6 +653,7 @@ describeDb("Prayer request service", ({ db }) => {
     });
     const voice = mine.items[0].prayers[0];
     expect(mine.items[0].prayerCount).to.equal(1);
+    expect(mine.items[0].text).to.equal("Pray for my family");
     await prayers.save(thread.id, partner.id, true);
     const query = {
       viewerId: partner.id,
@@ -559,6 +726,7 @@ describeDb("Prayer request service", ({ db }) => {
           ownerId: owner.id,
           title: "Family",
           category: "Care",
+          text: "Pray for my family",
           anonymous: false,
         },
         wav(3000),

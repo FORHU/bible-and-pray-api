@@ -20,6 +20,7 @@ import { handle, uuidParam, validate } from "../utils/http.util";
  * - POST   /:id/invitations
  * - DELETE /:id/invitations/:inviteId
  * - GET    /:id/members
+ * - DELETE /:id/members/:userId
  * - PATCH  /:id
  * - GET    /:id/prayers
  * - POST   /:id/prayers
@@ -45,6 +46,9 @@ export function createCircleRouter({
   router.param("inviteId", (_req, res, next, id) => {
     if (validate(res, uuidParam, id)) next();
   });
+  router.param("userId", (_req, res, next, id) => {
+    if (validate(res, uuidParam, id)) next();
+  });
   router.param("requestId", (_req, res, next, id) => {
     if (validate(res, uuidParam, id)) next();
   });
@@ -58,6 +62,11 @@ export function createCircleRouter({
     handle(controller.redeemInvite),
   );
   router.get("/:id/members", auth.requireUser, handle(controller.members));
+  router.delete(
+    "/:id/members/:userId",
+    auth.requireUser,
+    handle(controller.removeMember),
+  );
   router.post(
     "/:id/invitations",
     auth.requireUser,

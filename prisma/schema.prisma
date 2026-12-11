@@ -277,11 +277,14 @@ enum PrayerRequestKind {
   @@map("prayer_request_kind")
 }
 
-/// A 24-hour PrayerRound is active while it can appear on the Prayer Wall.
+/// A 24-hour PrayerRound is active while it can appear on the Prayer Wall. `cancelled` is terminal,
+/// set only by the owner withdrawing their own active round; unlike a naturally `expired` round, a
+/// `cancelled` one can never be reopened.
 enum PrayerRoundStatus {
   answered
   active
   expired
+  cancelled
 
   @@map("prayer_round_status")
 }
@@ -318,6 +321,7 @@ model PrayerRound {
   expiresAt DateTime          @map("expires_at")
   status    PrayerRoundStatus @default(active)
   answeredAt DateTime? @map("answered_at")
+  cancelledAt DateTime? @map("cancelled_at")
   audioKey String? @map("audio_key")
   durationMs Int? @map("duration_ms")
   prayerCount Int @default(0) @map("prayer_count")
