@@ -595,6 +595,7 @@ enum CircleActivityKind {
   prayer_asked
   prayer_answered
   reading_changed
+  prayer_request_answered
 
   @@map("circle_activity_kind")
 }
@@ -602,11 +603,14 @@ enum CircleActivityKind {
 /// A Circle's own activity feed, for its Updates tab: one durable row per notable event, written
 /// atomically with the action that caused it rather than derived at read time. `message` is a
 /// pre-rendered, safe summary (a request's title when it is asked for, only "<name>'s request"
-/// when someone prays for it, or the newly selected book and chapter when the shared reading
-/// changes) - never the full prayer-request content beyond what the board itself already shows.
-/// `requestId` stays null for a `reading_changed` row: the message is self-contained, so no
-/// foreign key to `CircleReadingSelection` is needed. Entirely separate from the global Prayer
-/// Wall, exactly like the rest of this Circle prayer board.
+/// when someone prays for it, the newly selected book and chapter when the shared reading changes,
+/// or the request's own title again when its author marks it answered) - never the full
+/// prayer-request content beyond what the board itself already shows. `prayer_answered` keeps its
+/// original meaning - someone prayed for a request - and is unrelated to `prayer_request_answered`,
+/// which fires only when the request's own author marks it answered. `requestId` stays null for a
+/// `reading_changed` row: the message is self-contained, so no foreign key to
+/// `CircleReadingSelection` is needed. Entirely separate from the global Prayer Wall, exactly like
+/// the rest of this Circle prayer board.
 model CircleActivity {
   id        String             @id @default(uuid()) @db.Uuid
   circleId  String             @map("circle_id") @db.Uuid

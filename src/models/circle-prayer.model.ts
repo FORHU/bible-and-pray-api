@@ -51,4 +51,10 @@ export const CirclePrayerErrors = {
       "circle_prayer_own_request",
       "You cannot pray for your own request.",
     ),
+  notAuthor: () =>
+    new CirclePrayerError(
+      403,
+      "circle_prayer_not_author",
+      "Only this request's author can mark it answered.",
+    ),
 };

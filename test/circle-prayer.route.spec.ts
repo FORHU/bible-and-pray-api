@@ -126,6 +126,42 @@ describe("Circle prayer board routes", () => {
     expect(prayInput).to.deep.equal({ circleId, userId, requestId });
   });
 
+  it("marks a request answered and returns the updated request", async () => {
+    let received: unknown;
+    const answered = { ...prayerRequest, status: "answered", answeredAt: "2026-12-11T10:05:00.000Z" };
+    const service = {
+      ...defaultPrayerService,
+      answer: async (input: unknown) => {
+        received = input;
+        return answered;
+      },
+    } as CirclePrayerService;
+
+    const res = await request(app(service)).post(
+      `/api/v1/circles/${circleId}/prayers/${requestId}/answer`,
+    );
+
+    expect(res.status).to.equal(200);
+    expect(res.body.message).to.deep.equal(answered);
+    expect(received).to.deep.equal({ circleId, userId, requestId });
+  });
+
+  it("maps a non-author's attempt to mark a request answered to 403 with its own code", async () => {
+    const service = {
+      ...defaultPrayerService,
+      answer: async () => {
+        throw CirclePrayerErrors.notAuthor();
+      },
+    } as CirclePrayerService;
+
+    const res = await request(app(service)).post(
+      `/api/v1/circles/${circleId}/prayers/${requestId}/answer`,
+    );
+
+    expect(res.status).to.equal(403);
+    expect(res.body.code).to.equal("circle_prayer_not_author");
+  });
+
   it("toggles the save state and returns it", async () => {
     let received: unknown;
     const service = {

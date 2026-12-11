@@ -59,6 +59,16 @@ export function createCirclePrayerController(service: CirclePrayerService) {
       });
     },
 
+    async answer(req: Request, res: Response) {
+      res.json({
+        message: await service.answer({
+          circleId: req.params.id,
+          userId: userIdOf(req),
+          requestId: req.params.requestId,
+        }),
+      });
+    },
+
     async toggleSaved(req: Request, res: Response) {
       res.json({
         message: await service.toggleSaved({

@@ -30,6 +30,7 @@ import { handle, uuidParam, validate } from "../utils/http.util";
  * - GET    /:id/prayers
  * - POST   /:id/prayers
  * - POST   /:id/prayers/:requestId/pray
+ * - POST   /:id/prayers/:requestId/answer
  * - POST   /:id/prayers/:requestId/save
  * - GET    /:id/updates
  * - GET    /:id/reading
@@ -102,6 +103,11 @@ export function createCircleRouter({
     "/:id/prayers/:requestId/pray",
     auth.requireUser,
     handle(prayerController.prayFor),
+  );
+  router.post(
+    "/:id/prayers/:requestId/answer",
+    auth.requireUser,
+    handle(prayerController.answer),
   );
   router.post(
     "/:id/prayers/:requestId/save",
