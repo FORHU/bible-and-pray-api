@@ -22,7 +22,10 @@ export const circlePrayerRepository = (db: CirclePrayerDb) => ({
   },
 
   findById(id: string) {
-    return db.circlePrayerRequest.findUnique({ where: { id } });
+    return db.circlePrayerRequest.findUnique({
+      where: { id },
+      include: { author: { select: { displayName: true } } },
+    });
   },
 
   async list(circleId: string, viewerId: string, page: number, pageSize: number) {
@@ -46,8 +49,19 @@ export const circlePrayerRepository = (db: CirclePrayerDb) => ({
     });
   },
 
-  createMark(requestId: string, userId: string) {
-    return db.circlePrayerMark.create({ data: { requestId, userId } });
+  /**
+   * Inserts a mark only if one does not already exist, and says whether it actually did: `true`
+   * for a genuinely new mark, `false` for an already-existing one. Uses `skipDuplicates` (an
+   * atomic `ON CONFLICT DO NOTHING`) rather than catching a unique-violation, because the latter
+   * would abort an enclosing `$transaction` and make the activity write that must accompany a new
+   * mark impossible to commit alongside it.
+   */
+  async tryCreateMark(requestId: string, userId: string): Promise<boolean> {
+    const result = await db.circlePrayerMark.createMany({
+      data: [{ requestId, userId }],
+      skipDuplicates: true,
+    });
+    return result.count === 1;
   },
 
   countMarks(requestId: string) {
