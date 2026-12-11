@@ -1,9 +1,9 @@
 # Circles API foundation
 
-This document describes the Phase 1 Circles API, the Circle Prayer Board added in Milestone 2, and
-the Circle Updates Feed added in Milestone 3. All three migrations are additive and remain pending
-until applied through the reviewed deployment workflow. Circle Bible progress is still out of
-scope.
+This document describes the Phase 1 Circles API, the Circle Prayer Board added in Milestone 2, the
+Circle Updates Feed added in Milestone 3, and the Circle Shared Bible Reading selection added in
+Milestone 4. All four migrations are additive and remain pending until applied through the
+reviewed deployment workflow.
 
 ## Data model
 
@@ -30,7 +30,16 @@ scope.
   no-op case) writes no second activity, and a failed or rejected action (an invalid request, a
   rejected self-prayer) leaves no orphaned activity row, because the write only happens after every
   rule check passes, inside the same transaction as the triggering write. `save`/`unsave` is
-  deliberately not an activity type.
+  deliberately not an activity type. Milestone 4 adds a third kind, `reading_changed` (see below);
+  it keeps `requestId` null, since its message is self-contained and needs no joined record.
+- `CircleReadingSelection` is a Circle's own shared reading reference: the translation version,
+  canonical book ID and chapter its active members are reading together right now. It is
+  append-only, like the rest of this API's history-preserving models — changing the selection
+  inserts a new row rather than updating or deleting the previous one. The *current* selection is
+  simply the newest row for a Circle; Milestone 4 does not expose a history endpoint, though the
+  data to build one later already exists. It does not duplicate or alter `ChapterRead` (each
+  reader's own global per-chapter reading mark) or `VoiceOver` (global voice recordings) in any
+  way — shared progress is computed by reading `ChapterRead`, never by writing to it.
 
 Foreign keys restrict deletion so Circle records and membership history cannot be removed by a
 parent-row cascade. There is no member-count field or member count in any response.
@@ -70,6 +79,14 @@ parent-row cascade. There is no member-count field or member count in any respon
   member loses access on their very next request. Suspended Circles return not found there too.
   Reading the feed has no effect on archived/suspended read-only status, since it has no write
   operation of its own.
+- The Circle's shared reading selection follows the same active-membership rule for *reading* it
+  (any active member, public Circles included; removed members and non-members 404; suspended
+  Circles 404 even for members). *Changing* it is narrower than the rest of this API's "any active
+  member" convention: only owners and admins may set or change the selection, the same tier
+  already used for Circle settings (`PATCH /circles/:id`) and invitation management. Archived and
+  suspended Circles follow the existing lifecycle rules exactly: an archived Circle's selection
+  stays readable but cannot be changed (`circle_unavailable`); a suspended Circle hides it
+  entirely, including from the owner.
 
 Circle member responses contain only user ID, display name (or `Member`), role, and join time.
 They omit email, location, private profile fields, invitation data, and total member count.
@@ -97,6 +114,8 @@ All paths below are under `/api/v1`.
 | `POST /circles/:id/prayers/:requestId/pray` | Active member, not the author | Marks the request prayed for by the caller; idempotent |
 | `POST /circles/:id/prayers/:requestId/save` | Active member | Toggles whether the caller has saved the request |
 | `GET /circles/:id/updates?page=1&pageSize=20` | Active member | The Circle's own activity feed, newest first |
+| `GET /circles/:id/reading` | Active member | The Circle's current shared reading selection, or `null` if none has been set |
+| `POST /circles/:id/reading` | Owner/admin | Appends a new shared reading selection, superseding the previous one |
 
 Create body:
 
@@ -174,11 +193,50 @@ A Circle activity, as returned by the updates feed:
 }
 ```
 
-`kind` is one of `prayer_asked` (`message` is the new request's title) or `prayer_answered`
+`kind` is one of `prayer_asked` (`message` is the new request's title), `prayer_answered`
 (`message` is `"<author>'s request"`, naming the prayer request's author, not the person who
-prayed — the actor who prayed is already `actorId`/`actorName`). `requestId` is always present for
-both kinds; it exists on `CircleActivity` as nullable only so the model is not implicitly coupled
-to prayer requests being the sole source of future activity kinds.
+prayed — the actor who prayed is already `actorId`/`actorName`), or `reading_changed` (`message`
+is `"<book name> <chapter>"`, e.g. `"John 3"`, naming what the selection changed to; the actor who
+changed it is `actorId`/`actorName`). `requestId` is present for the two prayer kinds; it is
+always `null` for `reading_changed`, since that message is self-contained and does not reference a
+`CirclePrayerRequest` row at all.
+
+Circle shared reading selection creation body:
+
+```json
+{
+  "version": "en-asv",
+  "bookId": "john",
+  "chapter": 3
+}
+```
+
+`version` and `bookId` are validated against this API's real translation/canon data (the same
+tables `GET /v1/bible/:version/books` and the reader's own `PUT .../chapters/:chapter/read` already
+validate against) — an unknown translation, an unknown book, or a chapter beyond that book's count
+in that translation all reject with `400 circle_reading_invalid_reference`, and no selection or
+activity is created.
+
+A Circle's shared reading selection, as returned by both endpoints:
+
+```json
+{
+  "version": "en-asv",
+  "bookId": "john",
+  "chapter": 3,
+  "setBy": { "userId": "…", "displayName": "Pastor Ben" },
+  "setAt": "2026-12-11T10:00:00.000Z",
+  "readCount": 4
+}
+```
+
+`GET /circles/:id/reading` responds `{message: null}` when no selection has ever been set.
+`readCount` is how many of the Circle's *currently active* members have this exact
+`{version, bookId, chapter}` in their own individual reading progress (`ChapterRead`) — it is
+recalculated live against the current selection on every read, counts a member's pre-existing mark
+even if they read that chapter before the selection was made, and excludes removed members and
+non-members. It is not a separate progress table and it never writes to `ChapterRead`: setting a
+selection changes nothing about any member's own reading history.
 
 Paginated Circle lists, including the updates feed, use `{message: {items, total, page,
 pageSize}}`, with page size capped at 50 (20 by default; 50 for the updates feed specifically).
@@ -189,7 +247,8 @@ Circle endpoint, including the updates feed, consistent with the rest of this AP
 genuinely optional and defaults as documented above.
 Other stable codes include `circle_not_found`, `circle_forbidden`, `circle_unavailable`,
 `owner_transfer_required`, `membership_removed`, `invite_invalid`,
-`circle_prayer_request_not_found`, and `circle_prayer_own_request`.
+`circle_prayer_request_not_found`, `circle_prayer_own_request`, and
+`circle_reading_invalid_reference`.
 
 Invalid, expired, revoked, exhausted, and wrong-type invitation codes return the same not-found
 response. This avoids revealing whether a code or private Circle exists. Redemption reserves
@@ -210,14 +269,26 @@ and `hasVoice: false`) before it can parse a live response — the fields this A
 (`authorName`, `title`, `createdAt`, `prayedCount`, `prayedByMe`, `savedByMe`) line up with the
 mobile model's fields of the same name exactly.
 
+The mobile `CircleRepository` interface has no method at all for a shared reading selection yet —
+its only Bible-related member, `fetchBookProgress`, models a different concept entirely (a
+Circle's aggregate *voice-over* completion of the whole Bible, `CircleBookProgress`/
+`Circle.versesVoiced`/`Circle.percent`, always empty for a Circle loaded from the live API). This
+milestone is backend-only by design: mobile will need two new repository methods
+(`fetchReadingSelection`/`setReadingSelection` or equivalent) and new UI, deferred to a later
+milestone. `CircleUpdateKind` will also need a third value to render `reading_changed` once mobile
+starts reading the live Updates feed; it has none today (only `prayerAsked`/`prayerAnswered`).
+
 ## Migration and verification
 
-Migrations: `20261207100000_circles_foundation` and `20261211071650_circle_prayer_board`. Each
-creates only its own enums, tables, indexes, constraints, and foreign keys. Neither has been
-applied to any shared or production database.
+Migrations: `20261207100000_circles_foundation`, `20261211071650_circle_prayer_board`,
+`20261211080043_circle_activities`, and `20261211085519_circle_shared_reading`. Each creates only
+its own enums, tables, indexes, constraints, and foreign keys (the last one also adds the single
+`reading_changed` value to the existing `circle_activity_kind` enum, an additive change that does
+not touch `prayer_asked` or `prayer_answered` rows). None has been applied to any shared or
+production database.
 
-The API does not yet expose a role-promotion or lifecycle-management endpoint, or Circle Bible
-progress. Database-backed service tests run only against the repository's explicitly configured
-disposable test database. No shared or production database was reset or modified during this
-implementation task. If those tests are explicitly enabled later, the existing test helper
-truncates only its validated disposable database before each test.
+The API does not yet expose a role-promotion or lifecycle-management endpoint. Database-backed
+service tests run only against the repository's explicitly configured disposable test database.
+No shared or production database was reset or modified during this implementation task. If those
+tests are explicitly enabled later, the existing test helper truncates only its validated
+disposable database before each test.
