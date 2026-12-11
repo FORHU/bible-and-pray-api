@@ -511,6 +511,26 @@ export function createCircleService({
       );
       return summary(updated, membership?.status === "active" ? membership.role : null);
     },
+
+    async removeMember(input: {
+      circleId: string;
+      userId: string;
+      targetUserId: string;
+    }): Promise<{ removed: true }> {
+      const { circle } = await manager(input.circleId, input.userId, {
+        privateNotFound: true,
+      });
+      if (input.targetUserId === circle.ownerId) {
+        throw CircleErrors.cannotRemoveOwner();
+      }
+      const result = await repo().removeMembership(
+        input.circleId,
+        input.targetUserId,
+        now(),
+      );
+      if (result.count !== 1) throw CircleErrors.notFound();
+      return { removed: true };
+    },
   };
 }
 

@@ -184,6 +184,16 @@ export function createCircleController(service: CircleService) {
       });
     },
 
+    async removeMember(req: Request, res: Response) {
+      res.json({
+        message: await service.removeMember({
+          circleId: req.params.id,
+          userId: userIdOf(req),
+          targetUserId: req.params.userId,
+        }),
+      });
+    },
+
     async update(req: Request, res: Response) {
       const body = validate(res, updateBody, req.body ?? {});
       if (!body) return;
