@@ -472,4 +472,150 @@ describeDb("Circle service", ({ db }) => {
       }),
     ).to.equal(2);
   });
+
+  it("lets only owners and admins remove members, and never the owner", async () => {
+    const owner = await createUser(db(), "Owner");
+    const admin = await createUser(db(), "Admin");
+    const member = await createUser(db(), "Member");
+    const created = await circle(owner.id, "private");
+    await service().redeemInvite({
+      userId: admin.id,
+      code: (await service().createInvite({
+        circleId: created.id,
+        userId: owner.id,
+        type: "reusable",
+      })).code,
+    });
+    await db().circleMembership.update({
+      where: { circleId_userId: { circleId: created.id, userId: admin.id } },
+      data: { role: "admin" },
+    });
+    await service().redeemInvite({
+      userId: member.id,
+      code: (await service().createInvite({
+        circleId: created.id,
+        userId: owner.id,
+        type: "reusable",
+      })).code,
+    });
+
+    await rejectWith(
+      service().removeMember({
+        circleId: created.id,
+        userId: member.id,
+        targetUserId: admin.id,
+      }),
+      403,
+      "circle_forbidden",
+    );
+    await rejectWith(
+      service().removeMember({
+        circleId: created.id,
+        userId: admin.id,
+        targetUserId: owner.id,
+      }),
+      403,
+      "owner_cannot_be_removed",
+    );
+    await rejectWith(
+      service().removeMember({
+        circleId: created.id,
+        userId: owner.id,
+        targetUserId: owner.id,
+      }),
+      403,
+      "owner_cannot_be_removed",
+    );
+
+    const removedByAdmin = await service().removeMember({
+      circleId: created.id,
+      userId: admin.id,
+      targetUserId: member.id,
+    });
+    const removedMembership = await db().circleMembership.findUniqueOrThrow({
+      where: { circleId_userId: { circleId: created.id, userId: member.id } },
+    });
+
+    expect(removedByAdmin).to.deep.equal({ removed: true });
+    expect(removedMembership).to.include({ status: "removed" });
+    expect(removedMembership.leftAt).to.deep.equal(clock);
+
+    // Already removed: not an active membership, so this reports not-found rather than
+    // silently succeeding a second time.
+    await rejectWith(
+      service().removeMember({
+        circleId: created.id,
+        userId: owner.id,
+        targetUserId: member.id,
+      }),
+      404,
+      "circle_not_found",
+    );
+
+    const removedByOwner = await service().removeMember({
+      circleId: created.id,
+      userId: owner.id,
+      targetUserId: admin.id,
+    });
+    expect(removedByOwner).to.deep.equal({ removed: true });
+  });
+
+  it("revokes a removed member's access immediately and blocks every path back in", async () => {
+    const owner = await createUser(db(), "Owner");
+    const removedFromPublic = await createUser(db(), "Removed from public");
+    const removedFromPrivate = await createUser(db(), "Removed from private");
+    const publicCircle = await circle(owner.id, "public");
+    const privateCircle = await circle(owner.id, "private");
+    await service().joinPublic(publicCircle.id, removedFromPublic.id);
+    await service().redeemInvite({
+      userId: removedFromPrivate.id,
+      code: (await service().createInvite({
+        circleId: privateCircle.id,
+        userId: owner.id,
+        type: "reusable",
+      })).code,
+    });
+
+    await service().removeMember({
+      circleId: privateCircle.id,
+      userId: owner.id,
+      targetUserId: removedFromPrivate.id,
+    });
+    await service().removeMember({
+      circleId: publicCircle.id,
+      userId: owner.id,
+      targetUserId: removedFromPublic.id,
+    });
+
+    await rejectWith(
+      service().detail(privateCircle.id, removedFromPrivate.id),
+      404,
+      "circle_not_found",
+    );
+    await rejectWith(
+      service().members({
+        circleId: privateCircle.id,
+        userId: removedFromPrivate.id,
+        page: 1,
+        pageSize: 20,
+      }),
+      404,
+      "circle_not_found",
+    );
+    await rejectWith(
+      service().joinPublic(publicCircle.id, removedFromPublic.id),
+      409,
+      "membership_removed",
+    );
+    const invite = await service().createInvite({
+      circleId: privateCircle.id,
+      userId: owner.id,
+      type: "reusable",
+    });
+    await rejectWith(
+      service().redeemInvite({ userId: removedFromPrivate.id, code: invite.code }),
+      404,
+      "invite_invalid",
+    );
+  });
 });
