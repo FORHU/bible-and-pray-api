@@ -1,8 +1,8 @@
 # Circles API foundation
 
-This document describes the Phase 1 Circles API. The migration is additive and remains pending
-until it is applied through the reviewed deployment workflow. It adds no Circle Bible progress or
-Circle Prayer data.
+This document describes the Phase 1 Circles API, plus the Circle Prayer Board added in Milestone 2.
+Both migrations are additive and remain pending until applied through the reviewed deployment
+workflow. Circle Bible progress is still out of scope.
 
 ## Data model
 
@@ -14,6 +14,13 @@ Circle Prayer data.
 - `CircleInvite` stores only a SHA-256 hash of a cryptographically random 32-byte code. The raw
   code is returned once on creation or rotation. Invite types are `reusable` and `single_use`.
   Optional expiration and use limits are enforced during redemption.
+- `CirclePrayerRequest`, `CirclePrayerMark`, and `CirclePrayerSave` are a Circle's own prayer
+  board. They are entirely separate tables from the global `PrayerRequest`/`PrayerRound`/
+  `PrayerParticipant`/`PrayerVoice`/`PrayerSave` models: no 24-hour round, no daily open-request
+  cap, no voice recordings, and a Circle's requests are never reachable through any global Prayer
+  Wall endpoint, nor vice versa. `CirclePrayerMark` (one row per member who prayed) and
+  `CirclePrayerSave` (one row per member who saved) each use a composite primary key, so a
+  duplicate mark or save is impossible at the database level, not only in application logic.
 
 Foreign keys restrict deletion so Circle records and membership history cannot be removed by a
 parent-row cascade. There is no member-count field or member count in any response.
@@ -39,6 +46,15 @@ parent-row cascade. There is no member-count field or member count in any respon
 - Admins can perform the same Phase 1 settings and invitation operations as owners. This phase
   does not expose an endpoint to assign admins; existing admin membership rows must be created by
   an authorized future role-management flow.
+- The Circle prayer board is visible and usable only to a Circle's own active members, public
+  Circles included — the same rule the member list already applies. A removed or otherwise
+  inactive member loses access on their very next request, because every prayer-board operation
+  re-checks live membership status rather than a cached role. Archived and suspended Circles are
+  read-only here too: existing requests can still be listed, but creating, praying for, or
+  saving/unsaving one is refused with `circle_unavailable`.
+- A member cannot pray for their own request (`circle_prayer_own_request`). Praying for a request
+  a second time is a safe no-op, not an error; so is saving a request that is already saved (saving
+  toggles, so a second call simply unsaves it — see Endpoints below).
 
 Circle member responses contain only user ID, display name (or `Member`), role, and join time.
 They omit email, location, private profile fields, invitation data, and total member count.
@@ -61,6 +77,10 @@ All paths below are under `/api/v1`.
 | `DELETE /circles/:id/membership` | Active non-owner member | Leaves while preserving membership history |
 | `GET /circles/:id/members?page=1&pageSize=20` | Active member | Paginated minimum-profile member list; no total |
 | `PATCH /circles/:id` | Owner/admin | Updates only name, description, visibility, language, and country |
+| `GET /circles/:id/prayers?page=1&pageSize=20` | Active member | The Circle's own prayer requests, newest first |
+| `POST /circles/:id/prayers` | Active member | Creates a request on the Circle's own board |
+| `POST /circles/:id/prayers/:requestId/pray` | Active member, not the author | Marks the request prayed for by the caller; idempotent |
+| `POST /circles/:id/prayers/:requestId/save` | Active member | Toggles whether the caller has saved the request |
 
 Create body:
 
@@ -93,12 +113,42 @@ Invitation redemption body:
 }
 ```
 
+Circle prayer request creation body:
+
+```json
+{
+  "title": "Strength for Pastor Ben this Sunday"
+}
+```
+
+A Circle prayer request, as returned by its list and create endpoints:
+
+```json
+{
+  "id": "…",
+  "circleId": "…",
+  "authorId": "…",
+  "authorName": "Pastor Ben",
+  "title": "Strength for Pastor Ben this Sunday",
+  "status": "open",
+  "createdAt": "2026-12-11T10:00:00.000Z",
+  "answeredAt": null,
+  "prayedCount": 8,
+  "prayedByMe": false,
+  "savedByMe": false,
+  "mine": false
+}
+```
+
+`POST .../pray` responds `{message: {prayedCount, prayedByMe: true}}`. `POST .../save` responds
+`{message: {savedByMe}}`, reflecting the new state after the toggle.
+
 Paginated Circle lists use `{message: {items, total, page, pageSize}}`, with page size capped at
 50. The member list uses `{message: {items, page, pageSize, hasMore}}` so it does not reveal a
 member count. Successful operations use the existing `{message: ...}` envelope. Validation errors
 use `400` with `code: "invalid_request"`. Other stable codes include `circle_not_found`,
-`circle_forbidden`, `circle_unavailable`, `owner_transfer_required`, `membership_removed`, and
-`invite_invalid`.
+`circle_forbidden`, `circle_unavailable`, `owner_transfer_required`, `membership_removed`,
+`invite_invalid`, `circle_prayer_request_not_found`, and `circle_prayer_own_request`.
 
 Invalid, expired, revoked, exhausted, and wrong-type invitation codes return the same not-found
 response. This avoids revealing whether a code or private Circle exists. Redemption reserves
@@ -107,13 +157,26 @@ the use-count increment commit or roll back together. An active member can redee
 code idempotently without consuming another use. A code that has already reached its limit is
 rejected, including on replay by the member who used it.
 
+## Mobile integration note
+
+The mobile `CircleRepository` interface's `CirclePrayerRequest` model also carries `place`,
+`hasVoice`, `voiceSeconds`, `day`, and `hoursLeft` fields, none of which this board has a live
+equivalent for: there is no location field, no voice recordings, and no 24-hour round or expiry
+for a Circle request (it stays open until answered, with no deadline). This API deliberately does
+not invent values for those fields. `ApiCircleRepository`'s mapping from this response will need
+those mobile-side fields to become optional (or given a fixed fallback, such as an empty `place`
+and `hasVoice: false`) before it can parse a live response — the fields this API *does* return
+(`authorName`, `title`, `createdAt`, `prayedCount`, `prayedByMe`, `savedByMe`) line up with the
+mobile model's fields of the same name exactly.
+
 ## Migration and verification
 
-Migration: `20261207100000_circles_foundation`. It creates only the Circle enums, tables, indexes,
-constraints, and foreign keys. It has not been applied to any database.
+Migrations: `20261207100000_circles_foundation` and `20261211071650_circle_prayer_board`. Each
+creates only its own enums, tables, indexes, constraints, and foreign keys. Neither has been
+applied to any shared or production database.
 
-The API does not yet expose a role-promotion or lifecycle-management endpoint. Circle Bible progress
-and Circle Prayer remain out of scope for this phase. Database-backed service tests run only against
-the repository’s explicitly configured disposable test database. No database was reset or modified
-during this implementation task. If those tests are explicitly enabled later, the existing test
-helper truncates only its validated disposable database before each test.
+The API does not yet expose a role-promotion or lifecycle-management endpoint, or Circle Bible
+progress. Database-backed service tests run only against the repository's explicitly configured
+disposable test database. No shared or production database was reset or modified during this
+implementation task. If those tests are explicitly enabled later, the existing test helper
+truncates only its validated disposable database before each test.

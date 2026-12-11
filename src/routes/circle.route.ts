@@ -1,8 +1,11 @@
 import express from "express";
 import { createCircleController } from "../controllers/circle.controller";
+import { createCirclePrayerController } from "../controllers/circle-prayer.controller";
 import { Auth, auth as defaultAuth } from "../middleware/auth.middleware";
 import { CircleService } from "../services/circle.service";
 import defaultService from "../services/circle.service";
+import { CirclePrayerService } from "../services/circle-prayer.service";
+import defaultPrayerService from "../services/circle-prayer.service";
 import { handle, uuidParam, validate } from "../utils/http.util";
 
 /**
@@ -18,21 +21,31 @@ import { handle, uuidParam, validate } from "../utils/http.util";
  * - DELETE /:id/invitations/:inviteId
  * - GET    /:id/members
  * - PATCH  /:id
+ * - GET    /:id/prayers
+ * - POST   /:id/prayers
+ * - POST   /:id/prayers/:requestId/pray
+ * - POST   /:id/prayers/:requestId/save
  */
 export function createCircleRouter({
   service = defaultService,
+  prayerService = defaultPrayerService,
   auth = defaultAuth,
 }: {
   service?: CircleService;
+  prayerService?: CirclePrayerService;
   auth?: Auth;
 } = {}) {
   const router = express.Router();
   const controller = createCircleController(service);
+  const prayerController = createCirclePrayerController(prayerService);
 
   router.param("id", (_req, res, next, id) => {
     if (validate(res, uuidParam, id)) next();
   });
   router.param("inviteId", (_req, res, next, id) => {
+    if (validate(res, uuidParam, id)) next();
+  });
+  router.param("requestId", (_req, res, next, id) => {
     if (validate(res, uuidParam, id)) next();
   });
 
@@ -67,6 +80,19 @@ export function createCircleRouter({
   );
   router.get("/:id", auth.requireUser, handle(controller.detail));
   router.patch("/:id", auth.requireUser, handle(controller.update));
+
+  router.get("/:id/prayers", auth.requireUser, handle(prayerController.list));
+  router.post("/:id/prayers", auth.requireUser, handle(prayerController.create));
+  router.post(
+    "/:id/prayers/:requestId/pray",
+    auth.requireUser,
+    handle(prayerController.prayFor),
+  );
+  router.post(
+    "/:id/prayers/:requestId/save",
+    auth.requireUser,
+    handle(prayerController.toggleSaved),
+  );
 
   return router;
 }

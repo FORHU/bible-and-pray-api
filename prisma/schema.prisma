@@ -72,6 +72,9 @@ model User {
   circlesOwned Circle[] @relation("CircleOwner")
   circleMemberships CircleMembership[]
   circleInvitationsCreated CircleInvite[] @relation("CircleInviteCreator")
+  circlePrayerRequests CirclePrayerRequest[] @relation("CirclePrayerRequestAuthor")
+  circlePrayerMarks CirclePrayerMark[] @relation("CirclePrayerMarkUser")
+  circlePrayerSaves CirclePrayerSave[] @relation("CirclePrayerSaveUser")
 
   @@index([churchId])
   @@map("users")
@@ -142,6 +145,7 @@ model Circle {
   owner       User               @relation("CircleOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   memberships CircleMembership[]
   invitations CircleInvite[]
+  prayerRequests CirclePrayerRequest[]
 
   @@index([ownerId])
   @@index([visibility, status, createdAt])
@@ -522,4 +526,62 @@ model PrayerSave {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@id([userId,requestId])
   @@map("prayer_saves")
+}
+
+enum CirclePrayerRequestStatus {
+  open
+  answered
+
+  @@map("circle_prayer_request_status")
+}
+
+/// A Circle's own prayer board: its own wall, scoped to that Circle's active members only.
+/// Deliberately separate from PrayerRequest/PrayerRound/PrayerParticipant/PrayerVoice/PrayerSave
+/// (see those models) - no 24-hour round, no daily open-request cap, no voice recordings, and never
+/// visible through any global Prayer Wall endpoint.
+model CirclePrayerRequest {
+  id         String                    @id @default(uuid()) @db.Uuid
+  circleId   String                    @map("circle_id") @db.Uuid
+  authorId   String                    @map("author_id") @db.Uuid
+  title      String
+  status     CirclePrayerRequestStatus @default(open)
+  createdAt  DateTime                  @default(now()) @map("created_at")
+  answeredAt DateTime?                 @map("answered_at")
+
+  circle Circle             @relation(fields: [circleId], references: [id], onDelete: Restrict)
+  author User               @relation("CirclePrayerRequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  marks  CirclePrayerMark[]
+  saves  CirclePrayerSave[]
+
+  @@index([circleId, createdAt])
+  @@map("circle_prayer_requests")
+}
+
+/// One member praying for one Circle request. Existence is the fact of having prayed; the
+/// composite primary key makes a duplicate mark impossible at the database level, not only in
+/// application logic.
+model CirclePrayerMark {
+  requestId String   @map("request_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  request CirclePrayerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user    User                @relation("CirclePrayerMarkUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, userId])
+  @@map("circle_prayer_marks")
+}
+
+/// A member's saved Circle request - the Circle-scoped equivalent of PrayerSave, kept as its own
+/// table for the same reason the rest of this board is separate from the global wall.
+model CirclePrayerSave {
+  requestId String   @map("request_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  request CirclePrayerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  user    User                @relation("CirclePrayerSaveUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, requestId])
+  @@map("circle_prayer_saves")
 }
