@@ -222,10 +222,11 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
   }
 
   const actions = {
-    createVoice(input: { ownerId: string; title: string; category: string; anonymous: boolean }, bytes: Buffer) {
-      return withUpload(bytes, 60, (audioKey, info) =>
-        create({ ...input, audioKey, durationMs: info.durationMs, text: null }),
-      );
+    createVoice(
+      input: { ownerId: string; title: string; category: string; text: string | null; anonymous: boolean },
+      bytes: Buffer,
+    ) {
+      return withUpload(bytes, 60, (audioKey, info) => create({ ...input, audioKey, durationMs: info.durationMs }));
     },
     async reply(requestId: string, roundId: string, viewer: string, bytes: Buffer) {
       return withUpload(bytes, 20, (audioKey, info) =>
@@ -281,6 +282,22 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
         return { answered: true };
       }, transactionOptions);
     },
+    // Terminal, owner-only, and permanent: a cancelled round can never be reopened (see reopen's
+    // own explicit "cancelled" guard below), unlike a naturally expired one. Reuses `closed()` for
+    // both an already-expired and an already-cancelled round, since both are simply no longer the
+    // caller's open round to act on.
+    cancel(requestId: string, viewer: string) {
+      return db().$transaction(async (tx) => {
+        const row = await latest(tx, requestId, viewer);
+        if (row.request.ownerId !== viewer) throw denied();
+        const at = now();
+        if (row.status === "answered")
+          throw new PrayerRequestError(409, "already_answered", "This request has been answered.");
+        if (row.status !== "active" || row.expiresAt <= at) throw closed();
+        await tx.prayerRound.update({ where: { id: row.id }, data: { status: "cancelled", cancelledAt: at } });
+        return { cancelled: true };
+      }, transactionOptions);
+    },
     reopen(requestId: string, viewer: string) {
       return db().$transaction(async (tx) => {
         const repository = prayerRequestRepository(tx);
@@ -290,6 +307,11 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
         const at = now();
         if (row.status === "answered")
           throw new PrayerRequestError(409, "already_answered", "This request has been answered.");
+        // Checked before the natural-expiration branch below and independent of `expiresAt`: a
+        // cancelled round is withdrawn by its owner's own choice, so it must stay non-reopenable
+        // even once enough time has passed that `expiresAt` alone would otherwise read as expired.
+        if (row.status === "cancelled")
+          throw new PrayerRequestError(409, "round_cancelled", "This request was cancelled and cannot be reopened.");
         if (row.expiresAt > at)
           throw new PrayerRequestError(409, "active_round_exists", "This request already has an open round.");
         if ((await repository.countOpen(viewer, at)) >= MAX_OPEN_PRAYER_REQUESTS) throw PrayerRequestErrors.openLimit();

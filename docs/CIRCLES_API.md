@@ -10,8 +10,9 @@ reviewed deployment workflow.
 - `Circle` stores its required owner, name, optional description/language/country, public/private
   visibility, and active/archived/suspended status.
 - `CircleMembership` stores one durable row per Circle and user. Leaving marks the row `left`;
-  joining again reactivates that row as an ordinary `member`. A `removed` member cannot rejoin
-  themselves. The owner membership is created in the same transaction as the Circle.
+  joining again reactivates that row as an ordinary `member`. Removal by an owner/admin marks the
+  row `removed`, which also sets `leftAt`; a `removed` member cannot rejoin themselves. The owner
+  membership is created in the same transaction as the Circle.
 - `CircleInvite` stores only a SHA-256 hash of a cryptographically random 32-byte code. The raw
   code is returned once on creation or rotation. Invite types are `reusable` and `single_use`.
   Optional expiration and use limits are enforced during redemption.
@@ -48,11 +49,15 @@ parent-row cascade. There is no member-count field or member count in any respon
 
 - Every route requires a bearer-authenticated user. The user ID always comes from the verified
   token.
-- A Circle creator is its owner. Owners and existing admins can update metadata and manage private
-  Circle invitations. Ordinary members cannot do either.
-- Phase 1 has no role-promotion, member-removal, ownership-transfer, archive, or suspension
-  endpoint. The `admin`, `archived`, and `suspended` values are persisted for those future
-  operations; this API does not let a caller assign them.
+- A Circle creator is its owner. Owners and existing admins can update metadata, manage private
+  Circle invitations, and remove other members. Ordinary members cannot do any of those.
+- The Circle owner can never be removed, by anyone, regardless of role; ownership transfer must
+  exist before that becomes possible. Removal takes effect immediately: a removed member's
+  existing session loses access to private Circle content on its next request, because every
+  Circle read re-checks live membership status rather than a cached role.
+- Phase 1 has no role-promotion, ownership-transfer, archive, or suspension endpoint. The `admin`,
+  `archived`, and `suspended` values are persisted for those future operations; this API does not
+  let a caller assign them.
 - Active public Circles are discoverable and can be joined immediately. Repeated joins are
   idempotent.
 - Private Circles are omitted from discovery. A non-member receives the same not-found response for
@@ -108,6 +113,7 @@ All paths below are under `/api/v1`.
 | `DELETE /circles/:id/invitations/:inviteId` | Owner/admin | Revokes one invitation |
 | `DELETE /circles/:id/membership` | Active non-owner member | Leaves while preserving membership history |
 | `GET /circles/:id/members?page=1&pageSize=20` | Active member | Paginated minimum-profile member list; no total |
+| `DELETE /circles/:id/members/:userId` | Owner/admin | Removes an active member; the owner cannot be removed |
 | `PATCH /circles/:id` | Owner/admin | Updates only name, description, visibility, language, and country |
 | `GET /circles/:id/prayers?page=1&pageSize=20` | Active member | The Circle's own prayer requests, newest first |
 | `POST /circles/:id/prayers` | Active member | Creates a request on the Circle's own board |
@@ -239,16 +245,20 @@ non-members. It is not a separate progress table and it never writes to `Chapter
 selection changes nothing about any member's own reading history.
 
 Paginated Circle lists, including the updates feed, use `{message: {items, total, page,
-pageSize}}`, with page size capped at 50 (20 by default; 50 for the updates feed specifically).
-The member list uses `{message: {items, page, pageSize, hasMore}}` so it does not reveal a member
-count. Successful operations use the existing `{message: ...}` envelope. Validation errors use
-`400` with `code: "invalid_request"` — `page` must be supplied explicitly on every paginated
-Circle endpoint, including the updates feed, consistent with the rest of this API; `pageSize` is
-genuinely optional and defaults as documented above.
+pageSize}}`, with page size capped at 50 and defaulting to 20. The member list uses `{message:
+{items, page, pageSize, hasMore}}` so it does not reveal a member count. Successful operations use
+the existing `{message: ...}` envelope. Validation errors use `400` with `code: "invalid_request"`
+— `page` must be supplied explicitly on every paginated Circle endpoint, including the updates
+feed, consistent with the rest of this API; `pageSize` is genuinely optional and defaults as
+documented above.
+
 Other stable codes include `circle_not_found`, `circle_forbidden`, `circle_unavailable`,
-`owner_transfer_required`, `membership_removed`, `invite_invalid`,
+`owner_transfer_required`, `membership_removed`, `owner_cannot_be_removed`, `invite_invalid`,
 `circle_prayer_request_not_found`, `circle_prayer_own_request`, and
-`circle_reading_invalid_reference`.
+`circle_reading_invalid_reference`. Member removal responds `{message: {removed: true}}`; removing
+someone who is not an active member (already left, already removed, or never a member) responds
+`circle_not_found`, matching the rest of this API's pattern of not confirming who is or isn't a
+member.
 
 Invalid, expired, revoked, exhausted, and wrong-type invitation codes return the same not-found
 response. This avoids revealing whether a code or private Circle exists. Redemption reserves

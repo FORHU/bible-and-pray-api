@@ -85,5 +85,7 @@ export const CircleErrors = {
     new CircleError(409, "membership_removed", "You cannot rejoin this Circle."),
   updateUnavailable: () =>
     new CircleError(409, "circle_unavailable", "This Circle cannot be changed right now."),
+  cannotRemoveOwner: () =>
+    new CircleError(403, "owner_cannot_be_removed", "The Circle owner cannot be removed."),
 };
 

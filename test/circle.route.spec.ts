@@ -387,4 +387,47 @@ describe("Circle routes", () => {
     expect(leave.body.code).to.equal("owner_transfer_required");
     expect(leaveInput).to.deep.equal({ id: circleId, userId: ownerId });
   });
+
+  it("validates both identifiers and maps remove-member authorization errors", async () => {
+    let received: unknown;
+    const targetUserId = "40000000-0000-4000-8000-000000000004";
+    const service = {
+      ...defaultService,
+      removeMember: async (input: unknown) => {
+        received = input;
+        return { removed: true as const };
+      },
+    } as CircleService;
+    const forbidden = {
+      ...defaultService,
+      removeMember: async () => {
+        throw CircleErrors.cannotRemoveOwner();
+      },
+    } as CircleService;
+
+    const invalidCircleId = await request(app(service)).delete(
+      `/api/v1/circles/not-a-uuid/members/${targetUserId}`,
+    );
+    const invalidTargetId = await request(app(service)).delete(
+      `/api/v1/circles/${circleId}/members/not-a-uuid`,
+    );
+    const removed = await request(app(service)).delete(
+      `/api/v1/circles/${circleId}/members/${targetUserId}`,
+    );
+    const ownerBlocked = await request(app(forbidden)).delete(
+      `/api/v1/circles/${circleId}/members/${targetUserId}`,
+    );
+
+    expect(invalidCircleId.status).to.equal(400);
+    expect(invalidTargetId.status).to.equal(400);
+    expect(removed.status).to.equal(200);
+    expect(removed.body.message).to.deep.equal({ removed: true });
+    expect(received).to.deep.equal({
+      circleId,
+      userId: ownerId,
+      targetUserId,
+    });
+    expect(ownerBlocked.status).to.equal(403);
+    expect(ownerBlocked.body.code).to.equal("owner_cannot_be_removed");
+  });
 });
