@@ -4,11 +4,13 @@ import { CircleError } from "../src/models/circle.model";
 import { CirclePrayerError } from "../src/models/circle-prayer.model";
 import { createCircleService } from "../src/services/circle.service";
 import { createCirclePrayerService } from "../src/services/circle-prayer.service";
+import { createCircleActivityService } from "../src/services/circle-activity.service";
 import { createUser, describeDb } from "./helpers/db";
 
 describeDb("Circle prayer board service", ({ db }) => {
   const circles = createCircleService({ db });
   const board = createCirclePrayerService({ db });
+  const feed = createCircleActivityService({ db });
 
   async function circle(ownerId: string, visibility: "public" | "private" = "public") {
     return circles.create({
@@ -28,6 +30,13 @@ describeDb("Circle prayer board service", ({ db }) => {
     await db().circleMembership.update({
       where: { circleId_userId: { circleId, userId } },
       data: { status: "removed", leftAt: new Date() },
+    });
+  }
+
+  async function promoteToAdmin(circleId: string, userId: string) {
+    await db().circleMembership.update({
+      where: { circleId_userId: { circleId, userId } },
+      data: { role: "admin" },
     });
   }
 
@@ -158,6 +167,61 @@ describeDb("Circle prayer board service", ({ db }) => {
       404,
       "circle_prayer_request_not_found",
     );
+    await rejectWith(
+      board.answer({ circleId: second.id, userId: owner.id, requestId: request.id }),
+      404,
+      "circle_prayer_request_not_found",
+    );
+  });
+
+  it("lets the author mark their own request answered, idempotently, and no one else", async () => {
+    const owner = await createUser(db(), "Owner");
+    const member = await createUser(db(), "Member");
+    const created = await circle(owner.id);
+    await join(created.id, member.id);
+    await promoteToAdmin(created.id, member.id);
+    const request = await board.create({ circleId: created.id, userId: owner.id, title: "Pray for me" });
+
+    await rejectWith(
+      board.answer({ circleId: created.id, userId: member.id, requestId: request.id }),
+      403,
+      "circle_prayer_not_author",
+    );
+
+    const answered = await board.answer({ circleId: created.id, userId: owner.id, requestId: request.id });
+    const answeredAgain = await board.answer({ circleId: created.id, userId: owner.id, requestId: request.id });
+
+    expect(answered.status).to.equal("answered");
+    expect(answered.answeredAt).to.be.a("string");
+    expect(answeredAgain.status).to.equal("answered");
+    expect(answeredAgain.answeredAt).to.equal(answered.answeredAt);
+  });
+
+  it("creates exactly one prayer_request_answered activity, never a second one on repeat", async () => {
+    const owner = await createUser(db(), "Owner");
+    const member = await createUser(db(), "Member");
+    const created = await circle(owner.id);
+    await join(created.id, member.id);
+    const request = await board.create({ circleId: created.id, userId: owner.id, title: "Answered request" });
+    await board.prayFor({ circleId: created.id, userId: member.id, requestId: request.id });
+
+    await board.answer({ circleId: created.id, userId: owner.id, requestId: request.id });
+    await board.answer({ circleId: created.id, userId: owner.id, requestId: request.id });
+    const page = await feed.list({ circleId: created.id, userId: owner.id, page: 1, pageSize: 20 });
+
+    const answeredActivities = page.items.filter((item) => item.kind === "prayer_request_answered");
+    const prayedActivities = page.items.filter((item) => item.kind === "prayer_answered");
+    expect(answeredActivities).to.have.lengthOf(1);
+    expect(answeredActivities[0]).to.deep.include({
+      circleId: created.id,
+      actorId: owner.id,
+      actorName: "Owner",
+      requestId: request.id,
+      message: "Answered request",
+    });
+    // prayer_answered keeps its original meaning - someone prayed for the request - unaffected
+    // by the request's own author later marking it answered.
+    expect(prayedActivities).to.have.lengthOf(1);
   });
 
   it("toggles saving a request on and off, safely under a repeated call", async () => {
@@ -203,6 +267,11 @@ describeDb("Circle prayer board service", ({ db }) => {
       409,
       "circle_unavailable",
     );
+    await rejectWith(
+      board.answer({ circleId: created.id, userId: owner.id, requestId: request.id }),
+      409,
+      "circle_unavailable",
+    );
 
     await db().circle.update({ where: { id: created.id }, data: { status: "suspended" } });
     await rejectWith(
@@ -241,6 +310,7 @@ describeDb("Circle prayer board service", ({ db }) => {
     await join(created.id, member.id);
     await board.prayFor({ circleId: created.id, userId: member.id, requestId: request.id });
     await board.toggleSaved({ circleId: created.id, userId: member.id, requestId: request.id });
+    await board.answer({ circleId: created.id, userId: owner.id, requestId: request.id });
 
     const after = await Promise.all([
       db().prayerRequest.count(),

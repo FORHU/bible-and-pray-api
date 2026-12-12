@@ -1,9 +1,9 @@
 # Circles API foundation
 
 This document describes the Phase 1 Circles API, the Circle Prayer Board added in Milestone 2, the
-Circle Updates Feed added in Milestone 3, and the Circle Shared Bible Reading selection added in
-Milestone 4. All four migrations are additive and remain pending until applied through the
-reviewed deployment workflow.
+Circle Updates Feed added in Milestone 3, the Circle Shared Bible Reading selection added in
+Milestone 4, and marking a Circle prayer request answered, added in Milestone 5. All five
+migrations are additive and remain pending until applied through the reviewed deployment workflow.
 
 ## Data model
 
@@ -23,16 +23,24 @@ reviewed deployment workflow.
   Wall endpoint, nor vice versa. `CirclePrayerMark` (one row per member who prayed) and
   `CirclePrayerSave` (one row per member who saved) each use a composite primary key, so a
   duplicate mark or save is impossible at the database level, not only in application logic.
+  `CirclePrayerRequest.status`/`answeredAt` existed since Milestone 2 but were write-only-at-rest
+  until Milestone 5: a request now actually transitions from `open` to `answered` when its author
+  marks it so (see Endpoints below), via a conditional `UPDATE ... WHERE status = 'open'` that
+  makes the transition atomic and idempotent without a row lock.
 - `CircleActivity` is a Circle's own activity feed (its Updates tab). Each row is a fact that a
   prayer-related action already happened: `prayer_asked` when a member creates a prayer request,
-  `prayer_answered` when a member prays for someone else's request. It is a separate table from the
-  prayer board and from the global Prayer Wall; it is never written to directly by a route, only by
-  the service action that causes it, in the same database transaction. A duplicate prayer mark (the
-  no-op case) writes no second activity, and a failed or rejected action (an invalid request, a
-  rejected self-prayer) leaves no orphaned activity row, because the write only happens after every
-  rule check passes, inside the same transaction as the triggering write. `save`/`unsave` is
-  deliberately not an activity type. Milestone 4 adds a third kind, `reading_changed` (see below);
-  it keeps `requestId` null, since its message is self-contained and needs no joined record.
+  `prayer_answered` when a member prays for someone else's request, and `prayer_request_answered`
+  when the request's own author marks it answered (Milestone 5) - a deliberately distinct kind, so
+  `prayer_answered`'s original meaning (someone prayed for it) is never confused with the request
+  itself being marked resolved. It is a separate table from the prayer board and from the global
+  Prayer Wall; it is never written to directly by a route, only by the service action that causes
+  it, in the same database transaction. A duplicate prayer mark, or a repeat attempt to mark an
+  already-answered request, writes no second activity, and a failed or rejected action (an invalid
+  request, a rejected self-prayer, a non-author's attempt to answer) leaves no orphaned activity
+  row, because the write only happens after every rule check passes, inside the same transaction as
+  the triggering write. `save`/`unsave` is deliberately not an activity type. Milestone 4 adds a
+  third kind, `reading_changed` (see below); it keeps `requestId` null, since its message is
+  self-contained and needs no joined record.
 - `CircleReadingSelection` is a Circle's own shared reading reference: the translation version,
   canonical book ID and chapter its active members are reading together right now. It is
   append-only, like the rest of this API's history-preserving models — changing the selection
@@ -79,6 +87,10 @@ parent-row cascade. There is no member-count field or member count in any respon
 - A member cannot pray for their own request (`circle_prayer_own_request`). Praying for a request
   a second time is a safe no-op, not an error; so is saving a request that is already saved (saving
   toggles, so a second call simply unsaves it — see Endpoints below).
+- Only a request's own author may mark it answered (`circle_prayer_not_author`) - not the Circle's
+  owner or admins, who have no special authority over someone else's individual request. Marking
+  an already-answered request answered again is a safe no-op: the response is unchanged and
+  `answeredAt` keeps its original value, not a new one.
 - The Circle updates feed uses the exact same active-membership rule as the prayer board: only a
   Circle's own active members can read it, public Circles included, and a removed or inactive
   member loses access on their very next request. Suspended Circles return not found there too.
@@ -118,6 +130,7 @@ All paths below are under `/api/v1`.
 | `GET /circles/:id/prayers?page=1&pageSize=20` | Active member | The Circle's own prayer requests, newest first |
 | `POST /circles/:id/prayers` | Active member | Creates a request on the Circle's own board |
 | `POST /circles/:id/prayers/:requestId/pray` | Active member, not the author | Marks the request prayed for by the caller; idempotent |
+| `POST /circles/:id/prayers/:requestId/answer` | The request's author only | Marks the request answered; idempotent |
 | `POST /circles/:id/prayers/:requestId/save` | Active member | Toggles whether the caller has saved the request |
 | `GET /circles/:id/updates?page=1&pageSize=20` | Active member | The Circle's own activity feed, newest first |
 | `GET /circles/:id/reading` | Active member | The Circle's current shared reading selection, or `null` if none has been set |
@@ -181,8 +194,10 @@ A Circle prayer request, as returned by its list and create endpoints:
 }
 ```
 
-`POST .../pray` responds `{message: {prayedCount, prayedByMe: true}}`. `POST .../save` responds
-`{message: {savedByMe}}`, reflecting the new state after the toggle.
+`POST .../pray` responds `{message: {prayedCount, prayedByMe: true}}`. `POST .../answer` responds
+with the full, updated Circle prayer request (the same shape list/create return, with `status:
+"answered"` and `answeredAt` set). `POST .../save` responds `{message: {savedByMe}}`, reflecting
+the new state after the toggle.
 
 A Circle activity, as returned by the updates feed:
 
@@ -201,11 +216,13 @@ A Circle activity, as returned by the updates feed:
 
 `kind` is one of `prayer_asked` (`message` is the new request's title), `prayer_answered`
 (`message` is `"<author>'s request"`, naming the prayer request's author, not the person who
-prayed — the actor who prayed is already `actorId`/`actorName`), or `reading_changed` (`message`
-is `"<book name> <chapter>"`, e.g. `"John 3"`, naming what the selection changed to; the actor who
-changed it is `actorId`/`actorName`). `requestId` is present for the two prayer kinds; it is
-always `null` for `reading_changed`, since that message is self-contained and does not reference a
-`CirclePrayerRequest` row at all.
+prayed — the actor who prayed is already `actorId`/`actorName`), `prayer_request_answered`
+(`message` is the request's own title again, and the actor is always that request's author - this
+fires only when the author marks their own request answered, never when someone prays for it), or
+`reading_changed` (`message` is `"<book name> <chapter>"`, e.g. `"John 3"`, naming what the
+selection changed to; the actor who changed it is `actorId`/`actorName`). `requestId` is present
+for all three prayer-related kinds; it is always `null` for `reading_changed`, since that message
+is self-contained and does not reference a `CirclePrayerRequest` row at all.
 
 Circle shared reading selection creation body:
 
@@ -254,7 +271,7 @@ documented above.
 
 Other stable codes include `circle_not_found`, `circle_forbidden`, `circle_unavailable`,
 `owner_transfer_required`, `membership_removed`, `owner_cannot_be_removed`, `invite_invalid`,
-`circle_prayer_request_not_found`, `circle_prayer_own_request`, and
+`circle_prayer_request_not_found`, `circle_prayer_own_request`, `circle_prayer_not_author`, and
 `circle_reading_invalid_reference`. Member removal responds `{message: {removed: true}}`; removing
 someone who is not an active member (already left, already removed, or never a member) responds
 `circle_not_found`, matching the rest of this API's pattern of not confirming who is or isn't a
@@ -279,23 +296,35 @@ and `hasVoice: false`) before it can parse a live response — the fields this A
 (`authorName`, `title`, `createdAt`, `prayedCount`, `prayedByMe`, `savedByMe`) line up with the
 mobile model's fields of the same name exactly.
 
+Mobile's `CirclePrayerStatus.answered` and its "History" tab (`circle_detail_view.dart`, filtering
+`status == CirclePrayerStatus.answered`) have existed since the prototype but had no way to ever
+become true for a live Circle, since nothing could set it. Milestone 5 makes `POST
+.../prayers/:requestId/answer` available for exactly this; mobile will need one new
+`CircleRepository` method (e.g. `markAnswered({circleId, requestId})`, author-only - the UI should
+only offer this action on the caller's own requests) to let the History tab finally show live
+data.
+
 The mobile `CircleRepository` interface has no method at all for a shared reading selection yet —
 its only Bible-related member, `fetchBookProgress`, models a different concept entirely (a
 Circle's aggregate *voice-over* completion of the whole Bible, `CircleBookProgress`/
 `Circle.versesVoiced`/`Circle.percent`, always empty for a Circle loaded from the live API). This
 milestone is backend-only by design: mobile will need two new repository methods
 (`fetchReadingSelection`/`setReadingSelection` or equivalent) and new UI, deferred to a later
-milestone. `CircleUpdateKind` will also need a third value to render `reading_changed` once mobile
-starts reading the live Updates feed; it has none today (only `prayerAsked`/`prayerAnswered`).
+milestone.
+
+`CircleUpdateKind` has only `prayerAsked`/`prayerAnswered` today; it will eventually need two more
+values, `readingChanged` and `prayerRequestAnswered`, whenever mobile starts reading the live
+Updates feed instead of its own mock data - neither exists on the mobile side yet.
 
 ## Migration and verification
 
 Migrations: `20261207100000_circles_foundation`, `20261211071650_circle_prayer_board`,
-`20261211080043_circle_activities`, and `20261211085519_circle_shared_reading`. Each creates only
-its own enums, tables, indexes, constraints, and foreign keys (the last one also adds the single
-`reading_changed` value to the existing `circle_activity_kind` enum, an additive change that does
-not touch `prayer_asked` or `prayer_answered` rows). None has been applied to any shared or
-production database.
+`20261211080043_circle_activities`, `20261211085519_circle_shared_reading`, and
+`20261211093258_circle_prayer_request_answered`. Each creates only its own enums, tables, indexes,
+constraints, and foreign keys; the last two each add a single additive value
+(`reading_changed`, then `prayer_request_answered`) to the existing `circle_activity_kind` enum,
+neither of which touches `prayer_asked` or `prayer_answered` rows. None has been applied to any
+shared or production database.
 
 The API does not yet expose a role-promotion or lifecycle-management endpoint. Database-backed
 service tests run only against the repository's explicitly configured disposable test database.

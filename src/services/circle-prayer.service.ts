@@ -128,6 +128,33 @@ export function createCirclePrayerService({ db }: Deps) {
       return { prayedCount: await repo().countMarks(input.requestId), prayedByMe: true };
     },
 
+    async answer(input: {
+      circleId: string;
+      userId: string;
+      requestId: string;
+    }): Promise<CirclePrayerRequestView> {
+      const { circle } = await activeMember(input.circleId, input.userId);
+      requireActiveCircle(circle);
+      const request = await requestIn(input.circleId, input.requestId);
+      if (request.authorId !== input.userId) throw CirclePrayerErrors.notAuthor();
+      await db().$transaction(async (tx) => {
+        const justAnswered = await circlePrayerRepository(tx).markAnswered(input.requestId);
+        if (!justAnswered) return;
+        // Only the request's first transition to answered gets an activity; a repeat call,
+        // already answered, is a safe no-op that changes nothing and writes nothing.
+        await circleActivityRepository(tx).create({
+          circleId: input.circleId,
+          kind: "prayer_request_answered",
+          actorId: input.userId,
+          requestId: input.requestId,
+          message: request.title,
+        });
+      });
+      const updated = await repo().getForViewer(input.requestId, input.userId);
+      if (!updated) throw CirclePrayerErrors.requestNotFound();
+      return view(updated, input.userId);
+    },
+
     async toggleSaved(input: {
       circleId: string;
       userId: string;

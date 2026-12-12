@@ -28,6 +28,12 @@ export const circlePrayerRepository = (db: CirclePrayerDb) => ({
     });
   },
 
+  /** The full view row, with this viewer's own marks/saves - used once a mutation needs to
+   * return the request's new state rather than just a fact about it. */
+  getForViewer(id: string, viewerId: string) {
+    return db.circlePrayerRequest.findUnique({ where: { id }, include: include(viewerId) });
+  },
+
   async list(circleId: string, viewerId: string, page: number, pageSize: number) {
     const where: Prisma.CirclePrayerRequestWhereInput = { circleId };
     const [items, total] = await Promise.all([
@@ -66,6 +72,20 @@ export const circlePrayerRepository = (db: CirclePrayerDb) => ({
 
   countMarks(requestId: string) {
     return db.circlePrayerMark.count({ where: { requestId } });
+  },
+
+  /**
+   * Marks a request answered only if it is still open, and says whether this call actually did
+   * the transitioning: `true` the first time, `false` on every later call. The conditional
+   * `WHERE status = 'open'` makes this a single atomic statement, so two concurrent calls can
+   * never both report `true` or both write `answeredAt`.
+   */
+  async markAnswered(id: string): Promise<boolean> {
+    const result = await db.circlePrayerRequest.updateMany({
+      where: { id, status: "open" },
+      data: { status: "answered", answeredAt: new Date() },
+    });
+    return result.count === 1;
   },
 
   findSave(requestId: string, userId: string) {
