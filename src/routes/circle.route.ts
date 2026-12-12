@@ -9,6 +9,9 @@ import { CirclePrayerService } from "../services/circle-prayer.service";
 import defaultPrayerService from "../services/circle-prayer.service";
 import { CircleActivityService } from "../services/circle-activity.service";
 import defaultActivityService from "../services/circle-activity.service";
+import { createCircleReadingController } from "../controllers/circle-reading.controller";
+import { CircleReadingService } from "../services/circle-reading.service";
+import defaultReadingService from "../services/circle-reading.service";
 import { handle, uuidParam, validate } from "../utils/http.util";
 
 /**
@@ -30,22 +33,27 @@ import { handle, uuidParam, validate } from "../utils/http.util";
  * - POST   /:id/prayers/:requestId/pray
  * - POST   /:id/prayers/:requestId/save
  * - GET    /:id/updates
+ * - GET    /:id/reading
+ * - POST   /:id/reading
  */
 export function createCircleRouter({
   service = defaultService,
   prayerService = defaultPrayerService,
   activityService = defaultActivityService,
+  readingService = defaultReadingService,
   auth = defaultAuth,
 }: {
   service?: CircleService;
   prayerService?: CirclePrayerService;
   activityService?: CircleActivityService;
+  readingService?: CircleReadingService;
   auth?: Auth;
 } = {}) {
   const router = express.Router();
   const controller = createCircleController(service);
   const prayerController = createCirclePrayerController(prayerService);
   const activityController = createCircleActivityController(activityService);
+  const readingController = createCircleReadingController(readingService);
 
   router.param("id", (_req, res, next, id) => {
     if (validate(res, uuidParam, id)) next();
@@ -111,6 +119,9 @@ export function createCircleRouter({
   );
 
   router.get("/:id/updates", auth.requireUser, handle(activityController.list));
+
+  router.get("/:id/reading", auth.requireUser, handle(readingController.current));
+  router.post("/:id/reading", auth.requireUser, handle(readingController.set));
 
   return router;
 }

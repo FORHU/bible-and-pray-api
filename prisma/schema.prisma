@@ -76,6 +76,7 @@ model User {
   circlePrayerMarks CirclePrayerMark[] @relation("CirclePrayerMarkUser")
   circlePrayerSaves CirclePrayerSave[] @relation("CirclePrayerSaveUser")
   circleActivities CircleActivity[] @relation("CircleActivityActor")
+  circleReadingSelectionsSet CircleReadingSelection[] @relation("CircleReadingSelectionSetBy")
 
   @@index([churchId])
   @@map("users")
@@ -148,6 +149,7 @@ model Circle {
   invitations CircleInvite[]
   prayerRequests CirclePrayerRequest[]
   activities CircleActivity[]
+  readingSelections CircleReadingSelection[]
 
   @@index([ownerId])
   @@index([visibility, status, createdAt])
@@ -596,16 +598,19 @@ model CirclePrayerSave {
 enum CircleActivityKind {
   prayer_asked
   prayer_answered
+  reading_changed
 
   @@map("circle_activity_kind")
 }
 
 /// A Circle's own activity feed, for its Updates tab: one durable row per notable event, written
 /// atomically with the action that caused it rather than derived at read time. `message` is a
-/// pre-rendered, safe summary (a request's title when it is asked for, or only "<name>'s request"
-/// when someone prays for it) - never the full prayer-request content beyond what the board itself
-/// already shows. Entirely separate from the global Prayer Wall, exactly like the rest of this
-/// Circle prayer board.
+/// pre-rendered, safe summary (a request's title when it is asked for, only "<name>'s request"
+/// when someone prays for it, or the newly selected book and chapter when the shared reading
+/// changes) - never the full prayer-request content beyond what the board itself already shows.
+/// `requestId` stays null for a `reading_changed` row: the message is self-contained, so no
+/// foreign key to `CircleReadingSelection` is needed. Entirely separate from the global Prayer
+/// Wall, exactly like the rest of this Circle prayer board.
 model CircleActivity {
   id        String             @id @default(uuid()) @db.Uuid
   circleId  String             @map("circle_id") @db.Uuid
@@ -621,4 +626,25 @@ model CircleActivity {
 
   @@index([circleId, createdAt])
   @@map("circle_activities")
+}
+
+/// A Circle's current shared reading reference: the translation version, canonical book id and
+/// chapter its active members are reading together. Append-only, like the rest of this API's
+/// history-preserving models - changing the selection inserts a new row rather than updating or
+/// deleting the previous one, so past selections remain in history even though v1 exposes no
+/// history endpoint. The current selection is simply the newest row for a Circle.
+model CircleReadingSelection {
+  id        String   @id @default(uuid()) @db.Uuid
+  circleId  String   @map("circle_id") @db.Uuid
+  version   String
+  bookId    String   @map("book_id")
+  chapter   Int
+  setById   String   @map("set_by_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  circle Circle @relation(fields: [circleId], references: [id], onDelete: Restrict)
+  setBy  User   @relation("CircleReadingSelectionSetBy", fields: [setById], references: [id], onDelete: Restrict)
+
+  @@index([circleId, createdAt])
+  @@map("circle_reading_selections")
 }
