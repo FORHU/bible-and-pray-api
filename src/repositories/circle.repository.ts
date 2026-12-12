@@ -68,6 +68,14 @@ export const circleRepository = (db: CircleDb) => ({
     });
   },
 
+  /** Only an active membership is removed, so a repeat or already-left call is a safe no-op. */
+  removeMembership(circleId: string, userId: string, removedAt: Date) {
+    return db.circleMembership.updateMany({
+      where: { circleId, userId, status: "active" },
+      data: { status: "removed", leftAt: removedAt },
+    });
+  },
+
   async listForUser(userId: string, page: number, pageSize: number) {
     const where: Prisma.CircleMembershipWhereInput = {
       userId,
