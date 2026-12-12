@@ -1,8 +1,9 @@
 # Circles API foundation
 
-This document describes the Phase 1 Circles API, plus the Circle Prayer Board added in Milestone 2.
-Both migrations are additive and remain pending until applied through the reviewed deployment
-workflow. Circle Bible progress is still out of scope.
+This document describes the Phase 1 Circles API, the Circle Prayer Board added in Milestone 2, and
+the Circle Updates Feed added in Milestone 3. All three migrations are additive and remain pending
+until applied through the reviewed deployment workflow. Circle Bible progress is still out of
+scope.
 
 ## Data model
 
@@ -22,6 +23,15 @@ workflow. Circle Bible progress is still out of scope.
   Wall endpoint, nor vice versa. `CirclePrayerMark` (one row per member who prayed) and
   `CirclePrayerSave` (one row per member who saved) each use a composite primary key, so a
   duplicate mark or save is impossible at the database level, not only in application logic.
+- `CircleActivity` is a Circle's own activity feed (its Updates tab). Each row is a fact that a
+  prayer-related action already happened: `prayer_asked` when a member creates a prayer request,
+  `prayer_answered` when a member prays for someone else's request. It is a separate table from the
+  prayer board and from the global Prayer Wall; it is never written to directly by a route, only by
+  the service action that causes it, in the same database transaction. A duplicate prayer mark (the
+  no-op case) writes no second activity, and a failed or rejected action (an invalid request, a
+  rejected self-prayer) leaves no orphaned activity row, because the write only happens after every
+  rule check passes, inside the same transaction as the triggering write. `save`/`unsave` is
+  deliberately not an activity type.
 
 Foreign keys restrict deletion so Circle records and membership history cannot be removed by a
 parent-row cascade. There is no member-count field or member count in any response.
@@ -60,6 +70,11 @@ parent-row cascade. There is no member-count field or member count in any respon
 - A member cannot pray for their own request (`circle_prayer_own_request`). Praying for a request
   a second time is a safe no-op, not an error; so is saving a request that is already saved (saving
   toggles, so a second call simply unsaves it — see Endpoints below).
+- The Circle updates feed uses the exact same active-membership rule as the prayer board: only a
+  Circle's own active members can read it, public Circles included, and a removed or inactive
+  member loses access on their very next request. Suspended Circles return not found there too.
+  Reading the feed has no effect on archived/suspended read-only status, since it has no write
+  operation of its own.
 
 Circle member responses contain only user ID, display name (or `Member`), role, and join time.
 They omit email, location, private profile fields, invitation data, and total member count.
@@ -87,6 +102,7 @@ All paths below are under `/api/v1`.
 | `POST /circles/:id/prayers` | Active member | Creates a request on the Circle's own board |
 | `POST /circles/:id/prayers/:requestId/pray` | Active member, not the author | Marks the request prayed for by the caller; idempotent |
 | `POST /circles/:id/prayers/:requestId/save` | Active member | Toggles whether the caller has saved the request |
+| `GET /circles/:id/updates?page=1&pageSize=20` | Active member | The Circle's own activity feed, newest first |
 
 Create body:
 
@@ -149,16 +165,41 @@ A Circle prayer request, as returned by its list and create endpoints:
 `POST .../pray` responds `{message: {prayedCount, prayedByMe: true}}`. `POST .../save` responds
 `{message: {savedByMe}}`, reflecting the new state after the toggle.
 
-Paginated Circle lists use `{message: {items, total, page, pageSize}}`, with page size capped at
-50. The member list uses `{message: {items, page, pageSize, hasMore}}` so it does not reveal a
-member count. Successful operations use the existing `{message: ...}` envelope. Validation errors
-use `400` with `code: "invalid_request"`. Other stable codes include `circle_not_found`,
-`circle_forbidden`, `circle_unavailable`, `owner_transfer_required`, `membership_removed`,
-`owner_cannot_be_removed`, `invite_invalid`, `circle_prayer_request_not_found`, and
-`circle_prayer_own_request`. Member removal responds `{message: {removed: true}}`; removing
-someone who is not an active member (already left, already removed, or never a member) responds
-`circle_not_found`, matching the rest of this API's pattern of not confirming who is or isn't a
-member.
+A Circle activity, as returned by the updates feed:
+
+```json
+{
+  "id": "…",
+  "circleId": "…",
+  "kind": "prayer_answered",
+  "actorId": "…",
+  "actorName": "Maria Santos",
+  "requestId": "…",
+  "message": "Pastor Ben's request",
+  "createdAt": "2026-12-11T10:05:00.000Z"
+}
+```
+
+`kind` is one of `prayer_asked` (`message` is the new request's title) or `prayer_answered`
+(`message` is `"<author>'s request"`, naming the prayer request's author, not the person who
+prayed — the actor who prayed is already `actorId`/`actorName`). `requestId` is always present for
+both kinds; it exists on `CircleActivity` as nullable only so the model is not implicitly coupled
+to prayer requests being the sole source of future activity kinds.
+
+Paginated Circle lists, including the updates feed, use `{message: {items, total, page,
+pageSize}}`, with page size capped at 50 and defaulting to 20. The member list uses `{message:
+{items, page, pageSize, hasMore}}` so it does not reveal a member count. Successful operations use
+the existing `{message: ...}` envelope. Validation errors use `400` with `code: "invalid_request"`
+— `page` must be supplied explicitly on every paginated Circle endpoint, including the updates
+feed, consistent with the rest of this API; `pageSize` is genuinely optional and defaults as
+documented above.
+
+Other stable codes include `circle_not_found`, `circle_forbidden`, `circle_unavailable`,
+`owner_transfer_required`, `membership_removed`, `owner_cannot_be_removed`, `invite_invalid`,
+`circle_prayer_request_not_found`, and `circle_prayer_own_request`. Member removal responds
+`{message: {removed: true}}`; removing someone who is not an active member (already left, already
+removed, or never a member) responds `circle_not_found`, matching the rest of this API's pattern of
+not confirming who is or isn't a member.
 
 Invalid, expired, revoked, exhausted, and wrong-type invitation codes return the same not-found
 response. This avoids revealing whether a code or private Circle exists. Redemption reserves
@@ -181,9 +222,9 @@ mobile model's fields of the same name exactly.
 
 ## Migration and verification
 
-Migrations: `20261207100000_circles_foundation` and `20261211071650_circle_prayer_board`. Each
-creates only its own enums, tables, indexes, constraints, and foreign keys. Neither has been
-applied to any shared or production database.
+Migrations: `20261207100000_circles_foundation`, `20261211071650_circle_prayer_board`, and
+`20261211080043_circle_activities`. Each creates only its own enums, tables, indexes, constraints,
+and foreign keys. None has been applied to any shared or production database.
 
 The API does not yet expose a role-promotion or lifecycle-management endpoint, or Circle Bible
 progress. Database-backed service tests run only against the repository's explicitly configured

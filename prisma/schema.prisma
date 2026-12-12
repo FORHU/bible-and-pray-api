@@ -75,6 +75,7 @@ model User {
   circlePrayerRequests CirclePrayerRequest[] @relation("CirclePrayerRequestAuthor")
   circlePrayerMarks CirclePrayerMark[] @relation("CirclePrayerMarkUser")
   circlePrayerSaves CirclePrayerSave[] @relation("CirclePrayerSaveUser")
+  circleActivities CircleActivity[] @relation("CircleActivityActor")
 
   @@index([churchId])
   @@map("users")
@@ -146,6 +147,7 @@ model Circle {
   memberships CircleMembership[]
   invitations CircleInvite[]
   prayerRequests CirclePrayerRequest[]
+  activities CircleActivity[]
 
   @@index([ownerId])
   @@index([visibility, status, createdAt])
@@ -556,6 +558,7 @@ model CirclePrayerRequest {
   author User               @relation("CirclePrayerRequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
   marks  CirclePrayerMark[]
   saves  CirclePrayerSave[]
+  activities CircleActivity[]
 
   @@index([circleId, createdAt])
   @@map("circle_prayer_requests")
@@ -588,4 +591,34 @@ model CirclePrayerSave {
 
   @@id([userId, requestId])
   @@map("circle_prayer_saves")
+}
+
+enum CircleActivityKind {
+  prayer_asked
+  prayer_answered
+
+  @@map("circle_activity_kind")
+}
+
+/// A Circle's own activity feed, for its Updates tab: one durable row per notable event, written
+/// atomically with the action that caused it rather than derived at read time. `message` is a
+/// pre-rendered, safe summary (a request's title when it is asked for, or only "<name>'s request"
+/// when someone prays for it) - never the full prayer-request content beyond what the board itself
+/// already shows. Entirely separate from the global Prayer Wall, exactly like the rest of this
+/// Circle prayer board.
+model CircleActivity {
+  id        String             @id @default(uuid()) @db.Uuid
+  circleId  String             @map("circle_id") @db.Uuid
+  kind      CircleActivityKind
+  actorId   String             @map("actor_id") @db.Uuid
+  requestId String?            @map("request_id") @db.Uuid
+  message   String
+  createdAt DateTime           @default(now()) @map("created_at")
+
+  circle  Circle               @relation(fields: [circleId], references: [id], onDelete: Restrict)
+  actor   User                 @relation("CircleActivityActor", fields: [actorId], references: [id], onDelete: Restrict)
+  request CirclePrayerRequest? @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([circleId, createdAt])
+  @@map("circle_activities")
 }

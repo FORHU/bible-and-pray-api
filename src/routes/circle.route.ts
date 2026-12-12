@@ -1,11 +1,14 @@
 import express from "express";
 import { createCircleController } from "../controllers/circle.controller";
 import { createCirclePrayerController } from "../controllers/circle-prayer.controller";
+import { createCircleActivityController } from "../controllers/circle-activity.controller";
 import { Auth, auth as defaultAuth } from "../middleware/auth.middleware";
 import { CircleService } from "../services/circle.service";
 import defaultService from "../services/circle.service";
 import { CirclePrayerService } from "../services/circle-prayer.service";
 import defaultPrayerService from "../services/circle-prayer.service";
+import { CircleActivityService } from "../services/circle-activity.service";
+import defaultActivityService from "../services/circle-activity.service";
 import { handle, uuidParam, validate } from "../utils/http.util";
 
 /**
@@ -26,19 +29,23 @@ import { handle, uuidParam, validate } from "../utils/http.util";
  * - POST   /:id/prayers
  * - POST   /:id/prayers/:requestId/pray
  * - POST   /:id/prayers/:requestId/save
+ * - GET    /:id/updates
  */
 export function createCircleRouter({
   service = defaultService,
   prayerService = defaultPrayerService,
+  activityService = defaultActivityService,
   auth = defaultAuth,
 }: {
   service?: CircleService;
   prayerService?: CirclePrayerService;
+  activityService?: CircleActivityService;
   auth?: Auth;
 } = {}) {
   const router = express.Router();
   const controller = createCircleController(service);
   const prayerController = createCirclePrayerController(prayerService);
+  const activityController = createCircleActivityController(activityService);
 
   router.param("id", (_req, res, next, id) => {
     if (validate(res, uuidParam, id)) next();
@@ -102,6 +109,8 @@ export function createCircleRouter({
     auth.requireUser,
     handle(prayerController.toggleSaved),
   );
+
+  router.get("/:id/updates", auth.requireUser, handle(activityController.list));
 
   return router;
 }

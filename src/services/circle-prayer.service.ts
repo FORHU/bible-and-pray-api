@@ -10,6 +10,7 @@ import {
   circlePrayerRepository,
   CirclePrayerRequestRow,
 } from "../repositories/circle-prayer.repository";
+import { circleActivityRepository } from "../repositories/circle-activity.repository";
 import { getPrisma } from "../utils/prisma";
 import { isUniqueViolation } from "../utils/prisma-errors";
 
@@ -84,10 +85,21 @@ export function createCirclePrayerService({ db }: Deps) {
     }): Promise<CirclePrayerRequestView> {
       const { circle } = await activeMember(input.circleId, input.userId);
       requireActiveCircle(circle);
-      const created = await repo().create({
-        circleId: input.circleId,
-        authorId: input.userId,
-        title: input.title.trim(),
+      const title = input.title.trim();
+      const created = await db().$transaction(async (tx) => {
+        const request = await circlePrayerRepository(tx).create({
+          circleId: input.circleId,
+          authorId: input.userId,
+          title,
+        });
+        await circleActivityRepository(tx).create({
+          circleId: input.circleId,
+          kind: "prayer_asked",
+          actorId: input.userId,
+          requestId: request.id,
+          message: title,
+        });
+        return request;
       });
       return view(created, input.userId);
     },
@@ -101,12 +113,18 @@ export function createCirclePrayerService({ db }: Deps) {
       requireActiveCircle(circle);
       const request = await requestIn(input.circleId, input.requestId);
       if (request.authorId === input.userId) throw CirclePrayerErrors.ownRequest();
-      try {
-        await repo().createMark(input.requestId, input.userId);
-      } catch (error) {
-        if (!isUniqueViolation(error)) throw error;
-        // Already prayed: a duplicate mark is a safe no-op, not an error.
-      }
+      await db().$transaction(async (tx) => {
+        const isNewMark = await circlePrayerRepository(tx).tryCreateMark(input.requestId, input.userId);
+        if (!isNewMark) return;
+        // Only a genuinely new mark gets an activity; a duplicate mark is a safe no-op.
+        await circleActivityRepository(tx).create({
+          circleId: input.circleId,
+          kind: "prayer_answered",
+          actorId: input.userId,
+          requestId: input.requestId,
+          message: `${request.author.displayName?.trim() || "Member"}'s request`,
+        });
+      });
       return { prayedCount: await repo().countMarks(input.requestId), prayedByMe: true };
     },
 
