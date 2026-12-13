@@ -1,6 +1,6 @@
 import type { CirclePrayerRequestStatus } from "@prisma/client";
 
-export const CIRCLE_PRAYER_TITLE_MAX = 60;
+export const CIRCLE_PRAYER_TITLE_MAX = 400;
 export const CIRCLE_PRAYER_PAGE_SIZE_MAX = 50;
 export const CIRCLE_PRAYER_PAGE_SIZE_DEFAULT = 20;
 

@@ -1,3 +1,4 @@
+/// <reference lib="es2022.intl" />
 import { Request, Response } from "express";
 import Joi from "joi";
 import {
@@ -18,8 +19,18 @@ const listQuery = Joi.object({
     .default(CIRCLE_PRAYER_PAGE_SIZE_DEFAULT),
 });
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 const createBody = Joi.object({
-  title: Joi.string().trim().min(1).max(CIRCLE_PRAYER_TITLE_MAX).required(),
+  title: Joi.string().trim().min(1).required().custom((title: string, helpers) => {
+    const segments = graphemes.segment(title)[Symbol.iterator]();
+    for (let count = 1; !segments.next().done; count++) {
+      if (count > CIRCLE_PRAYER_TITLE_MAX) {
+        return helpers.error("string.max", { limit: CIRCLE_PRAYER_TITLE_MAX });
+      }
+    }
+    return title;
+  }),
 });
 
 /** HTTP validation and response mapping for a Circle's own prayer board. */
