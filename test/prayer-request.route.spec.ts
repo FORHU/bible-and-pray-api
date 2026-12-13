@@ -214,6 +214,134 @@ describe("Prayer request routes", () => {
     ).to.equal(400);
   });
 
+  it("creates a voice-only request when no x-prayer-text header is sent, unchanged for older clients", async () => {
+    let received: unknown;
+    const service = {
+      ...defaultService,
+      createVoice: async (input: unknown) => {
+        received = input;
+        return prayer;
+      },
+    } satisfies PrayerRequestService;
+
+    const res = await request(app(service))
+      .post("/prayers/requests/voice")
+      .query({ title: "Family", category: "Care", anonymous: "true" })
+      .set("Content-Type", "audio/wav")
+      .send(Buffer.from([1, 2, 3]));
+
+    expect(res.status).to.equal(201);
+    expect(received).to.deep.equal({
+      ownerId: "7a580b67-a324-42f4-938c-cb04d85c763e",
+      title: "Family",
+      category: "Care",
+      text: null,
+      anonymous: true,
+    });
+  });
+
+  it("treats a whitespace-only x-prayer-text header as no text", async () => {
+    let received: unknown;
+    const service = {
+      ...defaultService,
+      createVoice: async (input: unknown) => {
+        received = input;
+        return prayer;
+      },
+    } satisfies PrayerRequestService;
+
+    const res = await request(app(service))
+      .post("/prayers/requests/voice")
+      .query({ title: "Family", category: "Care", anonymous: "true" })
+      .set("Content-Type", "audio/wav")
+      .set("x-prayer-text", encodeURIComponent("   "))
+      .send(Buffer.from([1, 2, 3]));
+
+    expect(res.status).to.equal(201);
+    expect((received as { text: unknown }).text).to.equal(null);
+  });
+
+  it("decodes percent-encoded written text from the x-prayer-text header, trimmed, for any language, and never through the URL", async () => {
+    let received: unknown;
+    const service = {
+      ...defaultService,
+      createVoice: async (input: unknown) => {
+        received = input;
+        return prayer;
+      },
+    } satisfies PrayerRequestService;
+    const text = " 가족을 위해 기도해주세요 🙏 ";
+
+    // The written text is set as a header value, never appended to .query(): the request line and
+    // URL sent to the server contain only title/category/anonymous, exactly as a voice-only client
+    // would send, which is what keeps it out of access logs, proxies, and any URL-based tooling.
+    const res = await request(app(service))
+      .post("/prayers/requests/voice")
+      .query({ title: "Family", category: "Care", anonymous: "true" })
+      .set("Content-Type", "audio/wav")
+      .set("x-prayer-text", encodeURIComponent(text))
+      .send(Buffer.from([1, 2, 3]));
+
+    expect(res.status).to.equal(201);
+    expect(received).to.deep.equal({
+      ownerId: "7a580b67-a324-42f4-938c-cb04d85c763e",
+      title: "Family",
+      category: "Care",
+      text: text.trim(),
+      anonymous: true,
+    });
+  });
+
+  it("rejects written text over 400 characters without ever echoing it back", async () => {
+    let received: unknown;
+    const service = {
+      ...defaultService,
+      createVoice: async (input: unknown) => {
+        received = input;
+        return prayer;
+      },
+    } satisfies PrayerRequestService;
+
+    const res = await request(app(service))
+      .post("/prayers/requests/voice")
+      .query({ title: "Family", category: "Care", anonymous: "true" })
+      .set("Content-Type", "audio/wav")
+      .set("x-prayer-text", encodeURIComponent("x".repeat(401)))
+      .send(Buffer.from([1, 2, 3]));
+
+    expect(res.status).to.equal(400);
+    expect(res.body).to.deep.equal({
+      message: "Written text must be 400 characters or fewer.",
+      code: "invalid_request",
+    });
+    expect(received).to.equal(undefined);
+  });
+
+  it("answers 400, not 500, for a malformed x-prayer-text header, without echoing it back", async () => {
+    let received: unknown;
+    const service = {
+      ...defaultService,
+      createVoice: async (input: unknown) => {
+        received = input;
+        return prayer;
+      },
+    } satisfies PrayerRequestService;
+
+    const res = await request(app(service))
+      .post("/prayers/requests/voice")
+      .query({ title: "Family", category: "Care", anonymous: "true" })
+      .set("Content-Type", "audio/wav")
+      .set("x-prayer-text", "%not-valid-percent-encoding%zz")
+      .send(Buffer.from([1, 2, 3]));
+
+    expect(res.status).to.equal(400);
+    expect(res.body).to.deep.equal({
+      message: "The prayer text header is not validly encoded.",
+      code: "invalid_request",
+    });
+    expect(received).to.equal(undefined);
+  });
+
   it("validates page-size limits and forwards exact requested pagination values", async () => {
     let wallInput: unknown;
     let mineInput: unknown;
@@ -314,6 +442,47 @@ describe("Prayer request routes", () => {
       page: 2,
       pageSize: 7,
     });
+  });
+
+  it("cancels the caller's own round through the authenticated PUT route", async () => {
+    let received: { requestId: string; viewer: string } | undefined;
+    const service = {
+      ...defaultService,
+      cancel: async (requestId: string, viewer: string) => {
+        received = { requestId, viewer };
+        return { cancelled: true };
+      },
+    } satisfies PrayerRequestService;
+
+    const res = await request(app(service)).put(
+      `/prayers/requests/${prayer.id}/cancelled`,
+    );
+
+    expect(res.status).to.equal(200);
+    expect(res.body.message).to.deep.equal({ cancelled: true });
+    expect(received).to.deep.equal({
+      requestId: prayer.id,
+      viewer: "7a580b67-a324-42f4-938c-cb04d85c763e",
+    });
+  });
+
+  it("requires authentication to cancel a request", async () => {
+    const service = { ...defaultService } satisfies PrayerRequestService;
+    const noAuth: Auth = {
+      requireUser(_req, res) {
+        res.status(401).json({ message: "Authentication required." });
+      },
+      optionalUser(_req, _res, next) {
+        next();
+      },
+      requireRole: () => (_req, res) => res.status(401).json({ message: "Authentication required." }),
+    };
+
+    const res = await request(app(service, noAuth)).put(
+      `/prayers/requests/${prayer.id}/cancelled`,
+    );
+
+    expect(res.status).to.equal(401);
   });
 
   it("requires authentication for History and returns the documented open-request-limit error", async () => {

@@ -50,6 +50,35 @@ const historyQuery = Joi.object(pageQuery);
 const mineQuery = Joi.object({ ...pageQuery, activeOnly: Joi.boolean() });
 const responseQuery = Joi.object({ ...pageQuery, roundId: uuidParam });
 
+/** The header a voice upload may carry its optional written text in, percent-encoded (UTF-8-safe,
+ * the same contract as JavaScript's/Dart's `encodeURIComponent`/`Uri.encodeComponent`) since a raw
+ * header value cannot carry arbitrary Unicode or the newlines a multi-line prayer might contain. */
+export const PRAYER_TEXT_HEADER = "x-prayer-text";
+
+/** Decodes the optional [PRAYER_TEXT_HEADER], or answers 400 and returns `undefined` to tell the
+ * caller to stop. Absent or whitespace-only decodes to `null` (meaningfully "no text"), never "".
+ * Never echoes the header's own content back in a response or a log: the messages below are fixed. */
+function decodedPrayerText(res: Response, header: string | undefined): string | null | undefined {
+  if (header === undefined) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(header);
+  } catch {
+    res.status(400).json({ message: "The prayer text header is not validly encoded.", code: "invalid_request" });
+    return undefined;
+  }
+  const trimmed = decoded.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > PRAYER_TEXT_MAX) {
+    res.status(400).json({
+      message: `Written text must be ${PRAYER_TEXT_MAX} characters or fewer.`,
+      code: "invalid_request",
+    });
+    return undefined;
+  }
+  return trimmed;
+}
+
 /** HTTP validation and response mapping for R1 Prayer Wall endpoints. */
 export function createPrayerRequestController(service: PrayerRequestService) {
   return {
@@ -71,7 +100,11 @@ export function createPrayerRequestController(service: PrayerRequestService) {
         req.query,
       );
       if (!fields) return;
-      res.status(201).json({ message: await service.createVoice({ ownerId: userIdOf(req), ...fields }, req.body) });
+      const text = decodedPrayerText(res, req.header(PRAYER_TEXT_HEADER));
+      if (text === undefined) return;
+      res
+        .status(201)
+        .json({ message: await service.createVoice({ ownerId: userIdOf(req), ...fields, text }, req.body) });
     },
     async reply(req: Request, res: Response) {
       const round = validate(res, uuidParam, req.query.roundId);
@@ -89,6 +122,9 @@ export function createPrayerRequestController(service: PrayerRequestService) {
     },
     async answered(req: Request, res: Response) {
       res.json({ message: await service.answered(req.params.id, userIdOf(req)) });
+    },
+    async cancel(req: Request, res: Response) {
+      res.json({ message: await service.cancel(req.params.id, userIdOf(req)) });
     },
     async reopen(req: Request, res: Response) {
       if (Object.keys(req.body ?? {}).length) {

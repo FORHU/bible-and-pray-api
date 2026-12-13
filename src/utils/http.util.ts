@@ -2,6 +2,8 @@ import { Response } from "express";
 import Joi from "joi";
 import { ScriptureError } from "../models/bible.model";
 import { CircleError } from "../models/circle.model";
+import { CirclePrayerError } from "../models/circle-prayer.model";
+import { CircleReadingError } from "../models/circle-reading.model";
 import { PrayerRequestError } from "../models/prayer-request.model";
 import { StoreError } from "../models/store.model";
 import { VoiceOverError } from "../models/voice-over.model";
@@ -13,7 +15,9 @@ export function sendError(res: Response, error: unknown) {
     error instanceof VoiceOverError ||
     error instanceof StoreError ||
     error instanceof PrayerRequestError ||
-    error instanceof CircleError
+    error instanceof CircleError ||
+    error instanceof CirclePrayerError ||
+    error instanceof CircleReadingError
   ) {
     return res.status(error.status).json({ message: error.message, code: error.code });
   }
