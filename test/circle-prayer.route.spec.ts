@@ -103,6 +103,24 @@ describe("Circle prayer board routes", () => {
     expect(invalid.body.code).to.equal("invalid_request");
   });
 
+  it("accepts 61 characters and counts up to 400 trimmed grapheme clusters", async () => {
+    const service = {
+      ...defaultPrayerService,
+      create: async ({ title }: { title: string }) => ({ ...prayerRequest, title }),
+    } as CirclePrayerService;
+    const endpoint = "/api/v1/circles/" + circleId + "/prayers";
+    const server = app(service);
+    const limit = "a".repeat(398) + "e\u0301" + "👩🏽‍💻";
+    for (const title of ["x".repeat(61), limit]) {
+      const result = await request(server).post(endpoint).send({ title: " " + title + " " });
+      expect(result.status).to.equal(201);
+      expect(result.body.message.title).to.equal(title);
+    }
+    const invalid = await request(server).post(endpoint).send({ title: limit + "🙏" });
+    expect(invalid.status).to.equal(400);
+    expect(invalid.body.code).to.equal("invalid_request");
+  });
+
   it("validates the request identifier and maps prayer-board errors to their status and code", async () => {
     let prayInput: unknown;
     const service = {

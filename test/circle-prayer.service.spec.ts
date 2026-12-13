@@ -76,6 +76,19 @@ describeDb("Circle prayer board service", ({ db }) => {
     expect(page.items[1]).to.include({ mine: false });
   });
 
+  it("persists all 400 graphemes in the request and its activity message", async () => {
+    const owner = await createUser(db(), "Owner");
+    const created = await circle(owner.id);
+    const title = "👩🏽‍💻e\u0301".repeat(200);
+    const input = { circleId: created.id, userId: owner.id };
+    const request = await board.create({ ...input, title });
+    const query = { ...input, page: 1, pageSize: 20 };
+    const requests = await board.list(query);
+    const activities = await feed.list(query);
+    expect(requests.items[0]).to.include({ id: request.id, title });
+    expect(activities.items[0]).to.include({ kind: "prayer_asked", requestId: request.id, message: title });
+  });
+
   it("requires active membership to view or post, even to a public Circle", async () => {
     const owner = await createUser(db(), "Owner");
     const outsider = await createUser(db(), "Visitor");

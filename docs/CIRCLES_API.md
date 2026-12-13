@@ -167,7 +167,9 @@ Invitation redemption body:
 }
 ```
 
-Circle prayer request creation body:
+Circle prayer request creation accepts a `title` of 1 to 400 user-perceived characters after trimming surrounding whitespace. Each Unicode grapheme cluster counts once, including a joined emoji or a letter with combining marks.
+
+Example creation body:
 
 ```json
 {
