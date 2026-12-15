@@ -69,6 +69,29 @@ jobs:
           # installed from a git URL and no submodule, so the token is not left in .git/config.
           persist-credentials: false
 
+      - name: Download and verify the pinned Korean source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_path="$RUNNER_TEMP/kor-korean.osis.xml"
+          curl --fail --location --silent --show-error \
+            "https://raw.githubusercontent.com/seven1m/open-bibles/68b2745a4373/kor-korean.osis.xml" \
+            --output "$source_path"
+
+          actual_size="$(wc -c < "$source_path" | tr -d '[:space:]')"
+          if [[ "$actual_size" != "5789781" ]]; then
+            echo "::error::Pinned Korean source has an unexpected byte size."
+            exit 1
+          fi
+
+          actual_sha256="$(sha256sum "$source_path" | awk '{print $1}')"
+          if [[ "$actual_sha256" != "fa55e0dcd7ee1dd3cced563b1e3108c01c6bd774f095a3e773996c4b0a2e7f24" ]]; then
+            echo "::error::Pinned Korean source SHA-256 verification failed."
+            exit 1
+          fi
+
+          echo "KOREAN_OSIS_TEST_FILE=$source_path" >> "$GITHUB_ENV"
+
       - name: Set up Node.js
         # v5 also runs on Node 24. Its automatic packageManager-based caching sits in an
         # else-if behind an explicit `cache`, so the line below still decides, and it still

@@ -98,6 +98,42 @@ describe("Korean translation importer", () => {
     })).to.throw("different database");
   });
 
+  it("compares loopback aliases as the same database in the legacy seed path", () => {
+    expect(() => koreanImportTestDatabaseUrl({
+      testDatabaseUrl: "postgresql://user:password@localhost:5432/bible_and_pray_test?schema=public",
+      developmentDatabaseUrl: "postgresql://user:password@127.0.0.1:5432/bible_and_pray_test?schema=public",
+    })).to.throw("different database");
+  });
+
+  it("rejects target overrides and noncanonical numeric IPv4 hosts in either legacy seed URL", () => {
+    const safeTestUrl = "postgresql://user:password@localhost:55433/bible_and_pray_test?schema=public";
+    const safeDevelopmentUrl = "postgresql://user:password@localhost:5432/bible_and_pray?schema=public";
+    for (const parameter of [
+      "host", "HOST", "hOsT", "%48oSt", "hostaddr", "port", "dbname", "database", "service",
+      "target_session_attrs", "options",
+    ]) {
+      expect(() => koreanImportTestDatabaseUrl({
+        testDatabaseUrl: `${safeTestUrl}&${parameter}=/var/run/postgresql`,
+        developmentDatabaseUrl: safeDevelopmentUrl,
+      }), parameter).to.throw();
+      expect(() => koreanImportTestDatabaseUrl({
+        testDatabaseUrl: safeTestUrl,
+        developmentDatabaseUrl: `${safeDevelopmentUrl}&${parameter}=/var/run/postgresql`,
+      }), `DATABASE_URL ${parameter}`).to.throw();
+    }
+
+    for (const host of ["127.1", "0x7f000001", "2130706433", "127.1."]) {
+      expect(() => koreanImportTestDatabaseUrl({
+        testDatabaseUrl: `postgresql://user:password@${host}:55433/bible_and_pray_test`,
+        developmentDatabaseUrl: safeDevelopmentUrl,
+      }), `TEST_DATABASE_URL host ${host}`).to.throw("canonical dotted-decimal IPv4");
+      expect(() => koreanImportTestDatabaseUrl({
+        testDatabaseUrl: safeTestUrl,
+        developmentDatabaseUrl: `postgresql://user:password@${host}:5432/bible_and_pray`,
+      }), `DATABASE_URL host ${host}`).to.throw("canonical dotted-decimal IPv4");
+    }
+  });
+
   it("rejects protected database names even when they also contain the test marker", () => {
     const protectedDatabase = "postgresql://user:password@localhost:5433/bible_and_pray_production_test?schema=public";
     expect(() => koreanImportTestDatabaseUrl({ testDatabaseUrl: protectedDatabase }))

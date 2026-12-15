@@ -24,7 +24,13 @@ export type VerifiedKoreanCorpus = Readonly<{
   }>;
 }>;
 
+declare const verifiedKoreanChaptersBrand: unique symbol;
+export type VerifiedKoreanChapters = readonly KoreanChapter[] & {
+  readonly [verifiedKoreanChaptersBrand]: true;
+};
+
 const verifiedCorpora = new WeakSet<object>();
+const verifiedChapterCollections = new WeakSet<object>();
 
 /** Verifies exact source bytes and returns the pinned upstream commit as the immutable revision. */
 export function verifyKoreanSource(source: Buffer): { revision: string; sha256: string } {
@@ -152,15 +158,20 @@ export type KoreanChapterWriter = {
   save(ref: ChapterRef, verses: Verse[], sourceRevision?: string): Promise<void>;
 };
 
-/** Writes only source chapters, passing the pinned upstream commit as the cache key revision. */
-export async function importKoreanChapters(
-  corpus: VerifiedKoreanCorpus,
-  repository: KoreanChapterWriter,
-  concurrency = 8,
-): Promise<{ chapters: number; verses: number }> {
+export type KoreanProvisioningResult = {
+  status: "provisioned" | "already_provisioned";
+  chapters: number;
+  verses: number;
+  insertedChapters: number;
+};
+
+export type KoreanChapterProvisioner = {
+  provision(chapters: VerifiedKoreanChapters): Promise<KoreanProvisioningResult>;
+};
+
+function chaptersForVerifiedCorpus(corpus: VerifiedKoreanCorpus): VerifiedKoreanChapters {
   assertVerifiedCorpus(corpus);
-  if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error("Concurrency must be a positive integer.");
-  const chapters: KoreanChapter[] = koreanChapters([...corpus.verses]);
+  const chapters = koreanChapters([...corpus.verses]);
   const seen = new Set<string>();
   for (const chapter of chapters) {
     const key = `${chapter.book}/${chapter.chapter}`;
@@ -168,6 +179,45 @@ export async function importKoreanChapters(
     seen.add(key);
     if (chapter.verses.length === 0) throw new Error(`${chapter.book} ${chapter.chapter}: no verses`);
   }
+  const verseCount = chapters.reduce((count, chapter) => count + chapter.verses.length, 0);
+  if (chapters.length !== 1189 || verseCount !== 31085) {
+    throw new Error(`Pinned KRV corpus has ${chapters.length} chapters and ${verseCount} verses; expected 1189 and 31085.`);
+  }
+
+  const immutableChapters = Object.freeze(chapters.map(chapter => Object.freeze({
+    book: chapter.book,
+    chapter: chapter.chapter,
+    verses: Object.freeze(chapter.verses.map(verse => Object.freeze({ verse: verse.verse, text: verse.text }))),
+  })));
+  verifiedChapterCollections.add(immutableChapters);
+  return immutableChapters as VerifiedKoreanChapters;
+}
+
+/** Runtime gate for the only chapter arrays that may reach the Korean provisioning writer. */
+export function assertVerifiedKoreanChapters(
+  chapters: readonly KoreanChapter[],
+): asserts chapters is VerifiedKoreanChapters {
+  if (!Array.isArray(chapters) || !verifiedChapterCollections.has(chapters)) {
+    throw new Error("Korean chapters were not derived from the verified pinned KRV source.");
+  }
+}
+
+/** Writes a verified corpus through an atomic provisioning adapter without weakening its brand. */
+export async function provisionVerifiedKoreanChapters(
+  corpus: VerifiedKoreanCorpus,
+  provisioner: KoreanChapterProvisioner,
+): Promise<KoreanProvisioningResult> {
+  return provisioner.provision(chaptersForVerifiedCorpus(corpus));
+}
+
+/** Writes only source chapters, passing the pinned upstream commit as the cache key revision. */
+export async function importKoreanChapters(
+  corpus: VerifiedKoreanCorpus,
+  repository: KoreanChapterWriter,
+  concurrency = 8,
+): Promise<{ chapters: number; verses: number }> {
+  if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error("Concurrency must be a positive integer.");
+  const chapters = chaptersForVerifiedCorpus(corpus);
 
   for (let offset = 0; offset < chapters.length; offset += concurrency) {
     await Promise.all(chapters.slice(offset, offset + concurrency).map(chapter =>

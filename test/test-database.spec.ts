@@ -25,21 +25,51 @@ describe("parseDatabaseUrl", () => {
   });
 
   it("normalises the local host aliases so they compare equal", () => {
-    for (const host of ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"]) {
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
       expect(parseDatabaseUrl(`postgresql://u:p@${host}:5432/app_test`).host).to.equal("localhost");
     }
   });
 
+  it("rejects the unspecified IPv4 host", () => {
+    expect(() => parseDatabaseUrl("postgresql://u:p@0.0.0.0:5432/app_test")).to.throw(UnsafeTestDatabaseError);
+  });
+
   it("rejects a URL that is not a postgres connection string", () => {
-    expect(() => parseDatabaseUrl("mysql://u:p@localhost/app_test")).to.throw(UnsafeTestDatabaseError, /postgresql:\/\//);
+    expect(() => parseDatabaseUrl("mysql://u:p@localhost/app_test")).to.throw(UnsafeTestDatabaseError, /must use PostgreSQL/);
   });
 
   it("rejects a URL that names no database", () => {
-    expect(() => parseDatabaseUrl("postgresql://u:p@localhost:5432/")).to.throw(UnsafeTestDatabaseError, /does not name a database/);
+    expect(() => parseDatabaseUrl("postgresql://u:p@localhost:5432/")).to.throw(UnsafeTestDatabaseError, /must identify a host and database/);
   });
 
   it("rejects something that is not a URL at all", () => {
-    expect(() => parseDatabaseUrl("bible_and_pray_test")).to.throw(UnsafeTestDatabaseError, /not a valid URL/);
+    expect(() => parseDatabaseUrl("bible_and_pray_test")).to.throw(UnsafeTestDatabaseError, /must be a valid PostgreSQL URL/);
+  });
+
+  it("rejects Prisma target overrides, including encoded and case-variant names", () => {
+    const urls = [
+      "postgresql://test:pw@localhost:5432/bible_and_pray_test?host=%2Fvar%2Frun%2Fpostgresql",
+      "postgresql://test:pw@localhost:5432/bible_and_pray_test?HOST=%2Fvar%2Frun%2Fpostgresql",
+      "postgresql://test:pw@localhost:5432/bible_and_pray_test?HoSt=%2Fvar%2Frun%2Fpostgresql",
+      "postgresql://test:pw@localhost:5432/bible_and_pray_test?%68ost=%2Fvar%2Frun%2Fpostgresql",
+      "postgresql://test:pw@localhost:5432/bible_and_pray_test?hostaddr=127.0.0.1",
+      "postgresql://test:pw@localhost:5432/bible_and_pray_test?dbname=other_test",
+      "postgresql://test:pw@localhost:5432/bible_and_pray_test?service=other",
+      "postgresql://test:pw@localhost:5432/bible_and_pray_test?target_session_attrs=read-write",
+      "postgresql://test:pw@localhost:5432/bible_and_pray_test?options=-csearch_path=other",
+    ];
+
+    for (const url of urls) {
+      expect(() => parseDatabaseUrl(url), url).to.throw(UnsafeTestDatabaseError);
+    }
+  });
+
+  it("continues to accept ordinary Prisma-safe test URL options", () => {
+    expect(parseDatabaseUrl("postgresql://test:pw@localhost:5432/bible_and_pray_test?schema=public&sslmode=require")).to.include({
+      host: "localhost",
+      port: 5432,
+      database: "bible_and_pray_test",
+    });
   });
 });
 
@@ -67,6 +97,23 @@ describe("decideTestDatabase", () => {
     expect(decision.mode).to.equal("run");
     if (decision.mode !== "run") throw new Error("expected run");
     expect(decision.target.database).to.equal("bible_and_pray_test");
+    expect(decision.target.url).to.equal(TEST);
+  });
+
+  it("refuses a test database URL whose host override could redirect the connection", () => {
+    const overrides = [
+      "host=%2Fvar%2Frun%2Fpostgresql",
+      "HOST=%2Fvar%2Frun%2Fpostgresql",
+      "HoSt=%2Fvar%2Frun%2Fpostgresql",
+      "%68ost=%2Fvar%2Frun%2Fpostgresql",
+      "hostaddr=127.0.0.1",
+      "target_session_attrs=read-write",
+    ];
+
+    for (const option of overrides) {
+      const decision = decide(`postgresql://u:p@localhost:55432/bible_and_pray_test?${option}`);
+      expect(decision.mode, option).to.equal("refuse");
+    }
   });
 
   it("accepts the other ways a name can carry the word test", () => {
@@ -135,8 +182,8 @@ describe("decideTestDatabase", () => {
   });
 
   it("is not fooled by the word test appearing outside the database name", () => {
-    // Host and query string both say "test"; the database is "app", so it stays refused.
-    const decision = decide("postgresql://u:p@prod.example.com/app?options=test&application_name=test");
+    // The hostname and credentials say "test"; the database is "app", so it stays refused.
+    const decision = decide("postgresql://test_user:p@test.example.com/app");
     expect(decision.mode).to.equal("refuse");
     if (decision.mode !== "refuse") throw new Error("expected refuse");
     expect(decision.reason).to.match(/not marked as disposable/);
