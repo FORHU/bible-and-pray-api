@@ -14,6 +14,13 @@ import {
 } from "../src/models/translations/korean-canonical-crosswalk";
 import type { KoreanReference } from "../src/models/translations/korean-canonical-crosswalk";
 
+const realSourcePath = process.env.KOREAN_OSIS_TEST_FILE;
+const requiresRealSource = /^(1|true)$/i.test(process.env.CI ?? "") ||
+  process.env.KOREAN_OSIS_REQUIRE_REAL_SOURCE === "1";
+if (requiresRealSource && !realSourcePath) {
+  throw new Error("KOREAN_OSIS_TEST_FILE is required for Korean release verification.");
+}
+
 const reference = (book: string, chapter: number, verse: number): KoreanReference => ({ book, chapter, verse });
 const referenceKey = ({ book, chapter, verse }: KoreanReference) => `${book}.${chapter}.${verse}`;
 
@@ -158,10 +165,9 @@ describe("Korean canonical crosswalk runtime index", () => {
   });
 
   it("indexes the exact pinned Korean XML without changing source rows or text", function () {
-    const sourcePath = process.env.KOREAN_OSIS_TEST_FILE;
-    if (!sourcePath) this.skip();
+    if (!realSourcePath) this.skip();
     this.timeout(10000);
-    const bytes = fs.readFileSync(sourcePath!);
+    const bytes = fs.readFileSync(realSourcePath!);
     expect(verifyKoreanSource(bytes)).to.include({
       revision: "68b2745a4373",
       sha256: "fa55e0dcd7ee1dd3cced563b1e3108c01c6bd774f095a3e773996c4b0a2e7f24",

@@ -10,6 +10,14 @@ export type ChapterCheck = {
   verses: number;
 };
 
+/** Finds damaged UTF-8 decoding in a chapter and reports the affected verse reference. */
+export function checkReplacementCharacters(folder: string, chapter: number, rows: ProviderRow[]): string[] {
+  return rows.flatMap(row => {
+    if (typeof row.text !== "string" || !row.text.includes("\uFFFD")) return [];
+    return [`${folder} ${chapter}:${String(row.verse ?? "")}: contains Unicode replacement character U+FFFD`];
+  });
+}
+
 /** "1 Juan" and "1juan" name the same book, as `fetchChapter` compares them. */
 const key = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s/g, "");
 
@@ -19,7 +27,7 @@ const key = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s/g, "");
  * note is glued into a verse ("…Kefa,”1:12 Yaani Petro. na…": chapter and verse stuck to a word).
  */
 export function checkChapter(folder: string, chapter: number, rows: ProviderRow[]): ChapterCheck {
-  const problems: string[] = [];
+  const problems: string[] = checkReplacementCharacters(folder, chapter, rows);
   if (rows.length === 0) problems.push(`${folder} ${chapter}: no verses`);
   const seen = new Set<number>();
   for (const row of rows) {

@@ -16,6 +16,8 @@ export type TextDirection = "ltr" | "rtl";
 
 export type Translation = {
   id: string;
+  /** Immutable source revision used for this translation's cached chapters. */
+  revision?: string;
   name: string;
   abbreviation: string;
   language: string;
@@ -38,8 +40,11 @@ export const findTranslation = (id: string) => translations.find(item => item.id
 export const findTranslationBook = (version: string, book: string) =>
   findTranslation(version)?.books.find(item => item.id === book);
 
+/** Existing translations inherit the original provider revision; imported translations pin their own source. */
+export const translationRevision = (version: string) => findTranslation(version)?.revision ?? revision;
+
 /** What `/versions` sends: everything but the book table and the repairs to the provider's copy. */
-export const publicTranslation = ({ books: _books, letters: _letters, merged: _merged, ...rest }: Translation) => rest;
+export const publicTranslation = ({ books: _books, letters: _letters, merged: _merged, revision: _revision, ...rest }: Translation) => rest;
 
 /** What `/:version/books` sends for one book. */
 export const publicBook = ({ folder: _folder, ...rest }: TranslationBook) => rest;

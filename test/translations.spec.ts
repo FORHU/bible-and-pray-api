@@ -17,7 +17,12 @@ describe("Translation files", () => {
 
       it("says which way its text runs and credits its source", () => {
         expect(["ltr", "rtl"]).to.include(translation.textDirection);
-        expect(translation.attribution).to.contain("wldeh/bible-api");
+        if (translation.id === "kor-korean") {
+          expect(translation.attribution).to.contain("seven1m/open-bibles");
+          expect(translation.attribution).to.contain("68b2745a4373");
+        } else {
+          expect(translation.attribution).to.contain("wldeh/bible-api");
+        }
         expect(publicTranslation(translation)).to.include({ textDirection: translation.textDirection });
       });
 

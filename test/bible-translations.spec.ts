@@ -16,7 +16,7 @@ describe("Bible translations", () => {
     const res = await request(appWith()).get("/api/v1/bible/versions").expect(200);
     // Only wldeh texts with all 66 books, clean verses and a licence that allows selling offline copies.
     expect(res.body.map((v: { id: string }) => v.id)).to.deep.equal([
-      "en-asv", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "sr-Latn-srp1865", "es-bes",
+      "en-asv", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "kor-korean", "sr-Latn-srp1865", "es-bes",
     ]);
     expect(res.body[0]).to.include({ language: "English", languageCode: "en", abbreviation: "ASV", textDirection: "ltr" });
     expect(res.body[1]).to.include({ language: "العربية", languageCode: "ar", abbreviation: "KEHM", textDirection: "rtl" });

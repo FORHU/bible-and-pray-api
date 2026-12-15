@@ -13,6 +13,13 @@ import {
   validateKoreanCorpus,
 } from "../src/scripts/admission/osis";
 
+const realSourcePath = process.env.KOREAN_OSIS_TEST_FILE;
+const requiresRealSource = /^(1|true)$/i.test(process.env.CI ?? "") ||
+  process.env.KOREAN_OSIS_REQUIRE_REAL_SOURCE === "1";
+if (requiresRealSource && !realSourcePath) {
+  throw new Error("KOREAN_OSIS_TEST_FILE is required for Korean release verification.");
+}
+
 function koreanCorpus(): OsisVerse[] {
   const gaps = new Set(KOREAN_SOURCE_GAPS.map(gap => `${gap.book} ${gap.chapter}:${gap.verse}`));
   const corpus = canonicalOsisReferences()
@@ -129,7 +136,6 @@ describe("Korean OSIS admission", () => {
     expect(validateKoreanCorpus(corpus).problems.join("\n")).to.include("genesis 51:1: invalid chapter");
   });
 
-  const realSourcePath = process.env.KOREAN_OSIS_TEST_FILE;
   const realSourceTest = realSourcePath ? it : it.skip;
   realSourceTest("validates the exact pinned Korean source file without changing its text", function () {
     this.timeout(10000);

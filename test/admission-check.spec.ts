@@ -31,6 +31,12 @@ describe("checkChapter", () => {
     expect(checkChapter("1juan", 1, []).problems).to.deep.equal(["1juan 1: no verses"]);
   });
 
+  it("admits clean Korean text and reports U+FFFD at its exact Bible reference", () => {
+    expect(checkChapter("genesis", 1, [row("1", "태초에 하나님이 천지를 창조하시니라", { book: "Genesis" })]).problems).to.deep.equal([]);
+    expect(checkChapter("genesis", 1, [row("2", "하나님이 \uFFFD을 보시기에 좋았더라", { book: "Genesis" })]).problems)
+      .to.deep.equal(["genesis 1:2: contains Unicode replacement character U+FFFD"]);
+  });
+
   it("finds a translator note glued into a verse, but not a reference after a space", () => {
     const glued = checkChapter("1wakorintho", 1, [
       { book: "1 Wakorintho", chapter: "1", verse: "12", text: "mwingine, “Mimi ni wa Kefa,”1:12 Yaani Petro. na mwingine" },

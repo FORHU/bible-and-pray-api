@@ -11,6 +11,13 @@ import {
   validateKoreanCrosswalk,
 } from "../src/scripts/admission/korean-canonical-crosswalk";
 
+const realSourcePath = process.env.KOREAN_OSIS_TEST_FILE;
+const requiresRealSource = /^(1|true)$/i.test(process.env.CI ?? "") ||
+  process.env.KOREAN_OSIS_REQUIRE_REAL_SOURCE === "1";
+if (requiresRealSource && !realSourcePath) {
+  throw new Error("KOREAN_OSIS_TEST_FILE is required for Korean release verification.");
+}
+
 function koreanCorpus(): OsisVerse[] {
   const gaps = new Set(KOREAN_SOURCE_GAPS.map(gap => `${gap.book} ${gap.chapter}:${gap.verse}`));
   const corpus = canonicalOsisReferences()
@@ -205,10 +212,9 @@ describe("Korean canonical crosswalk", () => {
   });
 
   it("validates the exact pinned Korean XML when its path is provided", function () {
-    const sourcePath = process.env.KOREAN_OSIS_TEST_FILE;
-    if (!sourcePath) this.skip();
+    if (!realSourcePath) this.skip();
     this.timeout(10000);
-    const bytes = fs.readFileSync(sourcePath!);
+    const bytes = fs.readFileSync(realSourcePath!);
     expect(verifyKoreanSource(bytes)).to.include({ revision: "68b2745a4373" });
     const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const verses = parseOsis(xml);
