@@ -1,6 +1,6 @@
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { canonicalBooks } from "../../models/canon";
-import { CANONICAL_CHAPTER_VERSE_COUNTS } from "./osis-canonical-chapter-counts";
+import { CANONICAL_CHAPTER_VERSE_COUNTS } from "../../models/canonical-reference-inventory";
 
 export type OsisBook = { osis: string; id: string; name: string };
 

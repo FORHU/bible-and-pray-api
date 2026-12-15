@@ -65,6 +65,18 @@ describeDb("Reading service", ({ db }) => {
     expect((await service().progress(ruth.id, "de-tkw")).books).to.deep.equal([{ id: "genesis", chapters: [1] }]);
   });
 
+  it("continues to track Korean reading progress by completed chapters", async () => {
+    const ruth = await createUser(db());
+
+    await service().mark(ruth.id, chapter("genesis", 1, "kor-korean"));
+    await service().mark(ruth.id, chapter("genesis", 2, "kor-korean"));
+
+    expect(await service().progress(ruth.id, "kor-korean")).to.deep.equal({
+      version: "kor-korean",
+      books: [{ id: "genesis", chapters: [1, 2] }],
+    });
+  });
+
   it("refuses books and chapters the translation does not have", async () => {
     const ruth = await createUser(db());
 

@@ -3,6 +3,8 @@ import { findTranslation, findTranslationBook, publicBook, publicTranslation, Sc
 import { getPrisma } from "../utils/prisma";
 import { handle } from "../utils/http.util";
 import { readChapter } from "../services/bible.service";
+import koreanTranslation from "../models/translations/kor-korean";
+import { koreanBibleService } from "../services/korean-bible.service";
 
 /** Scripture at the pinned revision never changes, so browsers may keep it for a day. */
 function send(res: Response, body: unknown, cacheControl = "public, max-age=86400") {
@@ -17,6 +19,20 @@ function numberParam(value: string) {
   return n;
 }
 
+/** Invalid canonical reference path segments are reference errors, so they return 404. */
+function canonicalNumberParam(value: string) {
+  const n = Number(value);
+  if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(n)) {
+    throw new ScriptureError(404, "Canonical reference not found.");
+  }
+  return n;
+}
+
+function sendScriptureError(res: Response, error: unknown) {
+  if (error instanceof ScriptureError) return res.status(error.status).json({ message: error.message });
+  return res.status(500).json({ message: "Unable to read or store scripture." });
+}
+
 async function voicedByVersion() {
   const counts = await getPrisma().voiceOver.groupBy({
     by: ["version"],
@@ -26,7 +42,7 @@ async function voicedByVersion() {
   return new Map(counts.map(row => [row.version, row._count._all]));
 }
 
-export function createBibleRouter(read = readChapter, progress = voicedByVersion) {
+export function createBibleRouter(read = readChapter, progress = voicedByVersion, korean = koreanBibleService) {
   const router = express.Router();
   // The list grows when a translation is admitted: browsers check it each time (304 via the ETag).
   const catalogue = translations.map(publicTranslation);
@@ -39,7 +55,24 @@ export function createBibleRouter(read = readChapter, progress = voicedByVersion
     if (findTranslation(value)) return next();
     res.status(404).json({ message: "Version not found." });
   });
-  router.get("/:version/books", (req, res) => send(res, findTranslation(req.params.version)!.books.map(publicBook)));
+  router.get("/:version/books", async (req, res) => {
+    const translation = findTranslation(req.params.version)!;
+    if (translation.id !== koreanTranslation.id) {
+      return send(res, translation.books.map(publicBook));
+    }
+    try {
+      const sourceVerseCounts = await korean.sourceVerseCounts();
+      return send(res, translation.books.map(book => {
+        const sourceVerses = sourceVerseCounts[book.id];
+        if (!Number.isSafeInteger(sourceVerses) || sourceVerses < 1) {
+          throw new ScriptureError(503, "Provisioned Korean book catalogue is incomplete.");
+        }
+        return { ...publicBook(book), sourceVerses };
+      }));
+    } catch (error) {
+      return sendScriptureError(res, error);
+    }
+  });
 
   async function passage(req: Request, res: Response) {
     try {
@@ -50,17 +83,47 @@ export function createBibleRouter(read = readChapter, progress = voicedByVersion
       if (!entry || chapter > entry.chapters) throw new ScriptureError(404, "Book or chapter not found.");
 
       const ref = { version, book, chapter };
+      if (version === koreanTranslation.id) {
+        const koreanChapter = await korean.chapter(book, chapter);
+        if (verse === undefined) return send(res, { ...ref, ...koreanChapter });
+        const found = koreanChapter.verses.find(item => item.verse === verse);
+        if (!found) throw new ScriptureError(404, "Verse not found in Korean source numbering.");
+        return send(res, { ...ref, referenceSystem: "source", sourceRevision: koreanChapter.sourceRevision, ...found });
+      }
       const verses = await read(ref);
       if (verse === undefined) return send(res, { ...ref, verses });
       const found = verses.find(item => item.verse === verse);
       if (!found) throw new ScriptureError(404, "Verse not found.");
       return send(res, { ...ref, ...found });
     } catch (error) {
-      if (error instanceof ScriptureError) return res.status(error.status).json({ message: error.message });
-      return res.status(500).json({ message: "Unable to read or store scripture." });
+      return sendScriptureError(res, error);
     }
   }
+
+  async function canonicalReference(req: Request, res: Response) {
+    try {
+      if (req.params.version !== koreanTranslation.id) {
+        throw new ScriptureError(404, "Canonical Korean reference not found.");
+      }
+      const canonicalReference = {
+        book: req.params.book,
+        chapter: canonicalNumberParam(req.params.chapter),
+        verse: canonicalNumberParam(req.params.verse),
+      };
+      const resolution = await korean.canonicalReference(canonicalReference);
+      return send(res, {
+        version: koreanTranslation.id,
+        referenceSystem: "canonical",
+        canonicalReference,
+        ...resolution,
+      });
+    } catch (error) {
+      return sendScriptureError(res, error);
+    }
+  }
+
   router.get("/:version/books/:book/chapters/:chapter", passage);
   router.get("/:version/books/:book/chapters/:chapter/verses/:verse", passage);
+  router.get("/:version/canonical/:book/:chapter/:verse", canonicalReference);
   return router;
 }

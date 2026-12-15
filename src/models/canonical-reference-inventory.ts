@@ -132,3 +132,24 @@ export const CANONICAL_CHAPTER_VERSE_COUNTS: Readonly<Record<string, readonly nu
   "Jude": [25],
   "Rev": [20, 29, 22, 11, 14, 17, 17, 13, 21, 11, 19, 17, 18, 20, 8, 21, 18, 24, 21, 15, 27, 21],
 };
+
+export type CanonicalOsisReference = Readonly<{ book: string; chapter: number; verse: number }>;
+
+/** The complete pinned canonical reference set, available to admission and runtime consumers. */
+export function canonicalOsisReferenceInventory(): CanonicalOsisReference[] {
+  const references: CanonicalOsisReference[] = [];
+  for (const [book, chapters] of Object.entries(CANONICAL_CHAPTER_VERSE_COUNTS)) {
+    chapters.forEach((lastVerse, index) => {
+      for (let verse = 1; verse <= lastVerse; verse++) {
+        references.push({ book, chapter: index + 1, verse });
+      }
+    });
+  }
+  return references;
+}
+
+/** Returns the canonical verse limit for a book/chapter, or undefined for an invalid chapter. */
+export function canonicalOsisVerseLimit(book: string, chapter: number): number | undefined {
+  if (!Number.isSafeInteger(chapter) || chapter < 1) return undefined;
+  return CANONICAL_CHAPTER_VERSE_COUNTS[book]?.[chapter - 1];
+}
