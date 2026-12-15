@@ -125,6 +125,19 @@ describe("test/setup.ts environment loading", function () {
     expect(report.mode).to.equal("run");
   });
 
+  it("refuses an encoded Prisma host override before exposing a test connection target", () => {
+    const report = probe(
+      { DATABASE_URL: url("synthetic_dev") },
+      { TEST_DATABASE_URL: "postgresql://u:p@localhost:65432/synthetic_dev_test?schema=public&%68ost=%2Fvar%2Frun%2Fpostgresql" },
+    );
+
+    expect(report.mode).to.equal("refuse");
+    expect(report.error).to.match(/PostgreSQL target options/);
+    expect(report.target).to.equal(undefined);
+    expect(report.appConfig).to.equal(undefined);
+    expect(report.afterSetup).to.equal("synthetic_dev");
+  });
+
   it("refuses a development database that is itself named with the word test", () => {
     // The case the hardcoded fallback could not catch, in its most dangerous shape: the test URL
     // comes from the shell, so it is seen either way, while the development URL is only in `.env`.
