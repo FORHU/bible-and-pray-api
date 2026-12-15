@@ -8,21 +8,20 @@ import {
 } from "./osis";
 import type { OsisVerse } from "./osis";
 import {
+  KOREAN_ABSENCE_NOTES,
+  KOREAN_APPROVED_SOURCE_OVERRIDES,
+  KOREAN_CANONICAL_ABSENCES,
+  KOREAN_REFERENCE_GAPS,
+} from "../../models/translations/korean-canonical-crosswalk";
+import type { KoreanSourceGap, KoreanSourceOverride } from "../../models/translations/korean-canonical-crosswalk";
+import {
   KOREAN_SOURCE_COMMIT,
   KOREAN_SOURCE_SHA256,
   KOREAN_SOURCE_SIZE,
   KOREAN_TRANSLATION_ID,
 } from "./korean-import";
 
-export type KoreanSourceOverride = {
-  sourceRef: string;
-  canonicalRefs: string[];
-  reason: string;
-};
-
-export type KoreanSourceGap =
-  | { sourceRef: string; disposition: "represented_by_source_row"; representedBySourceRef: string }
-  | { sourceRef: string; disposition: "intentionally_absent" };
+export type { KoreanSourceGap, KoreanSourceOverride } from "../../models/translations/korean-canonical-crosswalk";
 
 export type KoreanCanonicalCrosswalkManifest = {
   schemaVersion: 1;
@@ -51,19 +50,8 @@ export type KoreanCanonicalCrosswalkManifest = {
   absenceNotes: { canonicalRef: string; kind: "absence_note"; text: string; evidence: string }[];
 };
 
-/** Private allowlist keeps a caller-supplied manifest from introducing unapproved mappings. */
-const APPROVED_SOURCE_OVERRIDES = [
-  { sourceRef: "Isa.30.1", canonicalRefs: ["Isa.30.1", "Isa.30.2"], reason: "KRV combines canonical Isaiah 30:1–2 in one source verse." },
-  { sourceRef: "Isa.48.1", canonicalRefs: ["Isa.48.1", "Isa.48.2"], reason: "KRV combines canonical Isaiah 48:1–2 in one source verse." },
-  { sourceRef: "Jer.21.1", canonicalRefs: ["Jer.21.1", "Jer.21.2"], reason: "KRV combines canonical Jeremiah 21:1–2 in one source verse." },
-  { sourceRef: "Ezek.24.4", canonicalRefs: ["Ezek.24.4", "Ezek.24.5"], reason: "KRV combines canonical Ezekiel 24:4–5 in one source verse." },
-  { sourceRef: "Acts.15.25", canonicalRefs: ["Acts.15.25", "Acts.15.26"], reason: "KRV combines canonical Acts 15:25–26 in one source verse." },
-  { sourceRef: "Rom.9.1", canonicalRefs: ["Rom.9.1", "Rom.9.2"], reason: "KRV combines canonical Romans 9:1–2 in one source verse." },
-  { sourceRef: "2Cor.13.11", canonicalRefs: ["2Cor.13.11", "2Cor.13.12"], reason: "One KRV source verse covers canonical 2 Corinthians 13:11–12." },
-  { sourceRef: "2Cor.13.12", canonicalRefs: ["2Cor.13.13"], reason: "KRV 2 Corinthians 13:12 corresponds to canonical 13:13." },
-  { sourceRef: "2Cor.13.13", canonicalRefs: ["2Cor.13.14"], reason: "KRV 2 Corinthians 13:13 corresponds to canonical 13:14." },
-  { sourceRef: "3John.1.15", canonicalRefs: ["3John.1.14"], reason: "The separate KRV source row is the second portion of canonical 3 John 1:14." },
-] as const;
+/** Private alias keeps the exact validation rule anchored to the shared frozen allowlist. */
+const APPROVED_SOURCE_OVERRIDES = KOREAN_APPROVED_SOURCE_OVERRIDES;
 
 /**
  * Korean-to-canonical reference crosswalk for the pinned Korean Revised Version.
@@ -95,36 +83,9 @@ export const KOREAN_CANONICAL_CROSSWALK: KoreanCanonicalCrosswalkManifest = {
     ...override,
     canonicalRefs: [...override.canonicalRefs],
   })),
-  sourceReferenceGaps: [
-    { sourceRef: "Isa.30.2", disposition: "represented_by_source_row", representedBySourceRef: "Isa.30.1" },
-    { sourceRef: "Isa.48.2", disposition: "represented_by_source_row", representedBySourceRef: "Isa.48.1" },
-    { sourceRef: "Jer.21.2", disposition: "represented_by_source_row", representedBySourceRef: "Jer.21.1" },
-    { sourceRef: "Ezek.24.5", disposition: "represented_by_source_row", representedBySourceRef: "Ezek.24.4" },
-    { sourceRef: "Acts.15.26", disposition: "represented_by_source_row", representedBySourceRef: "Acts.15.25" },
-    { sourceRef: "Rom.9.2", disposition: "represented_by_source_row", representedBySourceRef: "Rom.9.1" },
-    { sourceRef: "2Cor.13.14", disposition: "represented_by_source_row", representedBySourceRef: "2Cor.13.13" },
-    { sourceRef: "Matt.18.11", disposition: "intentionally_absent" },
-    { sourceRef: "Mark.9.44", disposition: "intentionally_absent" },
-    { sourceRef: "Mark.9.46", disposition: "intentionally_absent" },
-    { sourceRef: "Mark.11.26", disposition: "intentionally_absent" },
-    { sourceRef: "Mark.15.28", disposition: "intentionally_absent" },
-    { sourceRef: "Luke.17.36", disposition: "intentionally_absent" },
-    { sourceRef: "Luke.23.17", disposition: "intentionally_absent" },
-    { sourceRef: "Acts.8.37", disposition: "intentionally_absent" },
-    { sourceRef: "Acts.15.34", disposition: "intentionally_absent" },
-    { sourceRef: "Acts.28.29", disposition: "intentionally_absent" },
-    { sourceRef: "Rom.16.24", disposition: "intentionally_absent" },
-  ],
-  canonicalAbsences: [
-    "Matt.18.11", "Mark.9.44", "Mark.9.46", "Mark.11.26", "Mark.15.28", "Luke.17.36",
-    "Luke.23.17", "Acts.8.37", "Acts.15.34", "Acts.28.29", "Rom.16.24",
-  ],
-  absenceNotes: [{
-    canonicalRef: "Luke.23.17",
-    kind: "absence_note",
-    text: "\uC5C6\uC74C",
-    evidence: "YouVersion KRV edition 88, Luke 23:17 displays 17(없음). This is an editorial absence note, not source verse text.",
-  }],
+  sourceReferenceGaps: KOREAN_REFERENCE_GAPS.map(gap => ({ ...gap })),
+  canonicalAbsences: [...KOREAN_CANONICAL_ABSENCES],
+  absenceNotes: KOREAN_ABSENCE_NOTES.map(note => ({ ...note })),
 };
 
 export type KoreanCrosswalkSourceRow = {
