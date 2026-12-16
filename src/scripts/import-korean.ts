@@ -75,7 +75,7 @@ async function main() {
   if (updatedCatalogue !== catalogueSource) fs.writeFileSync(cataloguePath, updatedCatalogue, "utf8");
   console.log(`Korean admission complete. Revision: ${sourceRevision}`);
   if (!seedTest) console.log("No database records were written. Use --seed-test only with a separate local disposable TEST_DATABASE_URL.");
-  console.log(`Canonical books expected: ${canonicalBooks.length}. Independent rights confirmation is required before public distribution.`);
+  console.log(`Canonical books expected: ${canonicalBooks.length}. KRV attribution and the Korean Bible Society's text-use position are recorded; territorial distribution and future audio rights remain separate review items.`);
 }
 
 main().catch(error => {

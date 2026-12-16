@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { ChapterRef, Verse } from "../../models/bible.model";
 import type { BookRow, TranslationMeta } from "../../models/translations/define";
 import { renderTranslation } from "./render";
+import { KRV_ATTRIBUTION } from "../../models/translations/kor-korean-rights";
 import { KoreanChapter, koreanBookRows, koreanChapters, parseOsis, validateKoreanCorpus } from "./osis";
 import type { KoreanAdmissionReport, OsisVerse } from "./osis";
 
@@ -111,8 +112,8 @@ export function koreanTranslationMeta(corpus: VerifiedKoreanCorpus): Translation
     languageCode: "ko",
     textDirection: "ltr",
     attribution:
-      `Source: ${KOREAN_SOURCE_URL} (commit ${KOREAN_SOURCE_COMMIT}; SHA-256 ${KOREAN_SOURCE_SHA256}). ` +
-      "The source attributes a public-domain claim to the Korean Bible Society; independent rights confirmation is required before public distribution.",
+      `${KRV_ATTRIBUTION} ` +
+      `Pinned source: ${KOREAN_SOURCE_URL} (revision ${KOREAN_SOURCE_COMMIT}; SHA-256 ${KOREAN_SOURCE_SHA256}).`,
   };
 }
 
