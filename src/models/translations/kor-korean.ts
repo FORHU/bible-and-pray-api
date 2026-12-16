@@ -11,7 +11,7 @@ export default defineTranslation(
     language: "한국어",
     languageCode: "ko",
     textDirection: "ltr",
-    attribution: "Source: https://raw.githubusercontent.com/seven1m/open-bibles/68b2745a4373/kor-korean.osis.xml (commit 68b2745a4373; SHA-256 fa55e0dcd7ee1dd3cced563b1e3108c01c6bd774f095a3e773996c4b0a2e7f24). The source attributes a public-domain claim to the Korean Bible Society; independent rights confirmation is required before public distribution.",
+    attribution: "Korean Revised Version (개역한글판), Korean Bible Society, 1961. The Korean Bible Society states that the economic copyright term for this edition expired on December 31, 2011, and that it may be used without copyright permission fees, subject to attribution and preservation of the original text. This records the Korean Bible Society’s stated position and does not represent unrestricted rights clearance in every territory. Separate review remains for distribution in the Philippines, the United States, and other jurisdictions. This statement concerns Bible text only. Rights for user-recorded audio, audio storage and processing, private downloads, paid services, and public sharing remain a separate workstream. Pinned source: https://raw.githubusercontent.com/seven1m/open-bibles/68b2745a4373/kor-korean.osis.xml (revision 68b2745a4373; SHA-256 fa55e0dcd7ee1dd3cced563b1e3108c01c6bd774f095a3e773996c4b0a2e7f24).",
   },
   // Canonical id, provider folder, name shown, chapters.
   [

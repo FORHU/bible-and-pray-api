@@ -21,6 +21,7 @@
     "postinstall": "prisma generate",
     "role:grant": "ts-node --files src/scripts/grant-role.ts",
     "translation:admit": "ts-node --files src/scripts/admit-translation.ts",
+    "translation:occb-traditional:admit": "ts-node --files src/scripts/admit-occb-traditional.ts",
     "translation:korean": "ts-node --files src/scripts/import-korean.ts",
     "translation:korean:provision": "ts-node --files src/scripts/provision-korean.ts"
   },
@@ -71,6 +72,7 @@
     "eslint": "^8.51.0",
     "eslint-config-prettier": "^9.0.0",
     "eslint-plugin-prettier": "^5.0.0",
+    "fflate": "0.8.3",
     "mocha": "^12.0.3",
     "nodemon": "^3.0.1",
     "prettier": "^3.0.3",

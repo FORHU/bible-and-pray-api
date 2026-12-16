@@ -2,6 +2,8 @@ import fs from "fs";
 import { expect } from "chai";
 import { describe, it } from "mocha";
 import { canonicalBooks, publicTranslation, translations } from "../src/models/bible.model";
+import korKorean from "../src/models/translations/kor-korean";
+import { KRV_ATTRIBUTION } from "../src/models/translations/kor-korean-rights";
 import {
   importKoreanChapters,
   KOREAN_SOURCE_COMMIT,
@@ -37,6 +39,16 @@ async function rejectionOf(promise: Promise<unknown>): Promise<Error> {
 }
 
 describe("Korean translation importer", () => {
+  it("uses the approved KBS text-rights wording consistently in generated metadata", () => {
+    expect(KRV_ATTRIBUTION).to.equal(
+      "Korean Revised Version (개역한글판), Korean Bible Society, 1961. The Korean Bible Society states that the economic copyright term for this edition expired on December 31, 2011, and that it may be used without copyright permission fees, subject to attribution and preservation of the original text. This records the Korean Bible Society’s stated position and does not represent unrestricted rights clearance in every territory. Separate review remains for distribution in the Philippines, the United States, and other jurisdictions. This statement concerns Bible text only. Rights for user-recorded audio, audio storage and processing, private downloads, paid services, and public sharing remain a separate workstream.",
+    );
+    expect(korKorean.attribution).to.equal(
+      `${KRV_ATTRIBUTION} Pinned source: ${KOREAN_SOURCE_URL} (revision ${KOREAN_SOURCE_COMMIT}; SHA-256 ${KOREAN_SOURCE_SHA256}).`,
+    );
+    expect(korKorean.attribution).not.to.include("independent rights confirmation is required");
+  });
+
   it("checks the exact pinned source size, checksum, revision, and URL", () => {
     expect(KOREAN_SOURCE_SIZE).to.equal(5_789_781);
     expect(KOREAN_SOURCE_COMMIT).to.equal("68b2745a4373");
@@ -205,11 +217,14 @@ describe("Korean translation importer", () => {
 
     const metadata = koreanTranslationMeta(corpus);
     expect(metadata).to.include({ id: "kor-korean", revision: "68b2745a4373", name: "Korean Revised Version" });
-    expect(metadata.attribution).to.include(KOREAN_SOURCE_URL);
+    expect(metadata.attribution).to.equal(korKorean.attribution);
+    expect(metadata.attribution).to.include(KRV_ATTRIBUTION);
     expect(publicTranslation({ ...metadata, books: [] })).not.to.have.property("revision");
     const generated = renderKoreanTranslation(corpus);
     expect(generated).to.include(`from ${KOREAN_SOURCE_URL} at 68b2745a4373`);
     expect(generated).to.include(KOREAN_SOURCE_SHA256);
+    expect(generated).to.include(`attribution: ${JSON.stringify(korKorean.attribution)}`);
+    expect(generated).to.equal(fs.readFileSync("src/models/translations/kor-korean.ts", "utf8"));
     expect(translations.map(translation => translation.id)).to.deep.equal([
       "en-asv", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "kor-korean", "sr-Latn-srp1865", "es-bes",
     ]);
