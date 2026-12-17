@@ -1,7 +1,6 @@
 /**
- * OpenAPI descriptions of the Bible module (voice-overs, reading, moderation, store, payments). The
- * routes themselves live in voice-over.route.ts, reading.route.ts, admin.route.ts, store.route.ts and
- * payments.route.ts;
+ * OpenAPI descriptions of the Bible module (voice-overs, reading, moderation, offline downloads). The
+ * routes themselves live in voice-over.route.ts, reading.route.ts, admin.route.ts and store.route.ts;
  * swagger-jsdoc reads these comments from every file in this folder.
  *
  * @openapi
@@ -28,17 +27,6 @@
  *         contributor: { type: object, properties: { id: { type: string }, name: { type: string } } }
  *         mine: { type: boolean }
  *         reportedByMe: { type: boolean }
- *     Purchase:
- *       type: object
- *       properties:
- *         id: { type: string, format: uuid }
- *         bookId: { type: string }
- *         amountCents: { type: integer }
- *         currency: { type: string, example: USD }
- *         status: { type: string, enum: [pending, completed, failed, cancelled, refunded, refund_required] }
- *         provider: { type: string, example: sandbox }
- *         createdAt: { type: string, format: date-time }
- *         completedAt: { type: string, format: date-time, nullable: true }
  *
  * /v1/bible/{version}/progress:
  *   get:
@@ -220,98 +208,21 @@
  *       200: { description: "{ status }" }
  *       409: { description: Not possible from the current status (invalid_transition). }
  *
- * /v1/admin/store/books/{bookId}/price:
- *   put:
- *     tags: [Store]
- *     summary: Set a book's price (admins)
- *     security: [{ bearerAuth: [] }]
- *     parameters:
- *       - { in: path, name: bookId, required: true, schema: { type: string, example: psalms } }
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [amountCents, currency]
- *             properties:
- *               amountCents: { type: integer, minimum: 0 }
- *               currency: { type: string, example: USD }
- *               active: { type: boolean, default: true }
- *     responses:
- *       200: { description: Saved. Purchases already started keep their price. }
- *
- * /v1/store/books:
- *   get:
- *     tags: [Store]
- *     summary: Every book with its price and whether you own it
- *     security: [{ bearerAuth: [] }]
- *     responses:
- *       200: { description: "[{ bookId, name, amountCents, currency, forSale, owned, pendingPurchaseId }]" }
- *
- * /v1/store/entitlements:
- *   get:
- *     tags: [Store]
- *     summary: The books you own (restore on a new device)
- *     security: [{ bearerAuth: [] }]
- *     responses:
- *       200: { description: "[{ bookId, purchaseId, grantedAt }]" }
- *
- * /v1/store/books/{bookId}/purchases:
- *   post:
- *     tags: [Store]
- *     summary: Start buying a book
- *     description: The price comes from the server. Returns the purchase already in progress if there is one.
- *     security: [{ bearerAuth: [] }]
- *     parameters:
- *       - { in: path, name: bookId, required: true, schema: { type: string } }
- *     responses:
- *       201: { description: "{ purchase: Purchase, checkout: { provider, paymentId, ... } }" }
- *       409: { description: "already_owned (download it instead) or not_for_sale.", content: { application/json: { schema: { $ref: '#/components/schemas/RuleError' } } } }
- *       503: { description: No payment provider is configured (payments_unavailable). }
- *
- * /v1/store/purchases/{id}:
- *   get:
- *     tags: [Store]
- *     summary: One of your purchases
- *     security: [{ bearerAuth: [] }]
- *     parameters:
- *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
- *     responses:
- *       200: { content: { application/json: { schema: { type: object, properties: { message: { $ref: '#/components/schemas/Purchase' } } } } }, description: The purchase. }
- *       404: { description: Not found (or not yours). }
- *
- * /v1/store/purchases/{id}/confirm:
- *   post:
- *     tags: [Store]
- *     summary: Check the payment with the provider and settle the purchase
- *     description: Ownership is granted only when the provider confirms, server to server.
- *     security: [{ bearerAuth: [] }]
- *     parameters:
- *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
- *     requestBody:
- *       content:
- *         application/json:
- *           schema: { type: object, properties: { proof: { type: string, description: Store receipt or purchase token, for in-app purchase. } } }
- *     responses:
- *       200: { description: The purchase as it now stands. }
- *
  * /v1/store/books/{bookId}/download:
  *   get:
  *     tags: [Store]
- *     summary: Download an owned book for offline reading (free, as often as you like)
+ *     summary: Download a book for offline reading (free, as often as you like)
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { in: path, name: bookId, required: true, schema: { type: string } }
  *       - { in: query, name: version, schema: { type: string, default: en-asv } }
  *     responses:
  *       200: { description: "{ format: biblenprayer.book.v1, translation, book, chapters: [{ chapter, verses }], generatedAt }" }
- *       403: { description: You do not own this book (not_owned). }
  *
  * /v1/store/books/{bookId}/voices:
  *   get:
  *     tags: [Store]
- *     summary: List an owned book's voice-overs for offline listening
+ *     summary: List a book's voice-overs for offline listening (free)
  *     description: >
  *       The manifest of the book's offline voice files: live recordings that are active or approved
  *       and whose compressed copy (AAC 32 kbps, M4A) is ready. Download each file from its audioUrl
@@ -325,32 +236,8 @@
  *     responses:
  *       200: { description: "{ format: biblenprayer.voices.v1, translation, book, revision, totalBytes, pending, items: [{ id, chapter, verse, durationMs, sizeBytes, sha256, mimeType, contributorName, audioUrl }] }" }
  *       304: { description: Unchanged since the ETag sent. }
- *       403: { description: You do not own this book (not_owned). }
  *       409: { description: "Offline voices are not available for this translation yet (offline_voices_unavailable)." }
  *       429: { description: Too many manifest requests (rate_limited). }
- *
- * /v1/payments/webhooks/{provider}:
- *   post:
- *     tags: [Payments]
- *     summary: Payment provider notifications
- *     description: Authenticated by the provider's signature. Repeated events are recorded once and change nothing.
- *     parameters:
- *       - { in: path, name: provider, required: true, schema: { type: string, example: sandbox } }
- *     responses:
- *       200: { description: "{ processed: boolean }" }
- *       400: { description: Invalid signature. }
- *
- * /v1/payments/sandbox/payments/{paymentId}/{outcome}:
- *   post:
- *     tags: [Payments]
- *     summary: "Development only: pay, decline or cancel a sandbox payment"
- *     security: [{ bearerAuth: [] }]
- *     parameters:
- *       - { in: path, name: paymentId, required: true, schema: { type: string } }
- *       - { in: path, name: outcome, required: true, schema: { type: string, enum: [succeeded, failed, cancelled] } }
- *     responses:
- *       200: { description: "{ status }" }
- *       404: { description: Sandbox not enabled, or not your payment. }
  */
 
 // A real exported value, not `export {}`: TypeScript erases `export {}` completely, and the block

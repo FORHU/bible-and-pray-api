@@ -3,7 +3,6 @@ import { PrismaClient } from "@prisma/client";
 import { findTranslation, offlineVoicesEnabled as defaultOfflineVoicesEnabled } from "../models/bible.model";
 import { StoreErrors } from "../models/store.model";
 import { audioUrl, contributorName } from "../models/voice-over.model";
-import { storeRepository } from "../repositories/store.repository";
 import { voiceOverRepository } from "../repositories/voice-over.repository";
 import { getPrisma } from "../utils/prisma";
 import { OFFLINE_STATUSES } from "./voice-over.service";
@@ -28,7 +27,8 @@ export type VoiceManifestItem = {
 };
 
 /**
- * Offline voices: the manifest of a book's voice files, for readers who own the book. The files
+ * Offline voices: the manifest of a book's voice files, free for every signed-in reader (no
+ * purchase needed; the translation's rights switch still decides). The files
  * themselves come through the public audio route with `?variant=offline`, as streaming does.
  */
 export function createOfflineVoiceService({ db, offlineVoicesEnabled = defaultOfflineVoicesEnabled }: Deps) {
@@ -37,11 +37,10 @@ export function createOfflineVoiceService({ db, offlineVoicesEnabled = defaultOf
      * Every live recording of [bookId] in [version] that goes into offline packs and whose
      * compressed copy is ready. `revision` changes whenever the list, a file or a name changes.
      */
-    async manifest(userId: string, bookId: string, version: string) {
+    async manifest(bookId: string, version: string) {
       const translation = findTranslation(version);
       const book = translation?.books.find(b => b.id === bookId);
       if (!translation || !book) throw StoreErrors.bookNotFound();
-      if ((await storeRepository(db()).entitlement(userId, bookId))?.status !== "active") throw StoreErrors.notOwned();
       if (!offlineVoicesEnabled(version)) throw StoreErrors.offlineVoicesUnavailable();
 
       const rows = await voiceOverRepository(db()).offlineBook({ version, bookId }, [...OFFLINE_STATUSES]);
