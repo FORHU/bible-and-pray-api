@@ -1,5 +1,6 @@
 // src/server.ts
 import prayers from "./services/prayer-request.service";
+import voiceOvers from "./services/voice-over.service";
 import app from "./app";
 
 import { PORT } from "./config";
@@ -50,12 +51,29 @@ const start = async () => {
   const cleanupTimer = setInterval(purgePrayerAudio, 60_000);
   cleanupTimer.unref();
 
+  // Offline copies of voice-overs whose copy failed when they were recorded (retried up to 5 times).
+  let copying = false;
+  async function retryOfflineCopies() {
+    if (copying) return;
+    copying = true;
+    try {
+      await voiceOvers.makeMissingOfflineCopies();
+    } catch (error) {
+      console.error("Offline voice copy retry failed", error);
+    } finally {
+      copying = false;
+    }
+  }
+  const offlineCopyTimer = setInterval(retryOfflineCopies, 10 * 60_000);
+  offlineCopyTimer.unref();
+
   let isShuttingDown = false;
 
   const shutdown = async (signal: string) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
     clearInterval(cleanupTimer);
+    clearInterval(offlineCopyTimer);
 
     console.log(`Received ${signal}; shutting down.`);
     try {

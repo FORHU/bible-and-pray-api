@@ -118,6 +118,11 @@ jobs:
           echo "OCCB_TRADITIONAL_USFM_TEST_FILE=$archive_path" >> "$GITHUB_ENV"
           echo "OCCB_TRADITIONAL_REQUIRE_REAL_SOURCE=1" >> "$GITHUB_ENV"
 
+      - name: Install ffmpeg
+        # The offline voice copies are made with ffmpeg (as in the Docker image); its test needs
+        # the real binary. Installed only if the runner image lacks it.
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+
       - name: Set up Node.js
         # v5 also runs on Node 24. Its automatic packageManager-based caching sits in an
         # else-if behind an explicit `cache`, so the line below still decides, and it still

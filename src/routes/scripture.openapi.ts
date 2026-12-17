@@ -17,7 +17,7 @@
  *     Translation:
  *       type: object
  *       description: A translation as `/versions` lists it, without its book table.
- *       required: [id, name, abbreviation, language, languageCode, textDirection, attribution]
+ *       required: [id, name, abbreviation, language, languageCode, textDirection, attribution, offlineVoices]
  *       properties:
  *         id: { type: string, example: en-asv }
  *         name: { type: string, example: American Standard Version }
@@ -26,6 +26,7 @@
  *         languageCode: { type: string, example: en }
  *         textDirection: { type: string, enum: [ltr, rtl], description: "`rtl` for Arabic." }
  *         attribution: { type: string, description: The licence credit the app shows. }
+ *         offlineVoices: { type: boolean, description: "Whether this translation's voice-overs can be downloaded for offline listening. Off until its rights check passes." }
  *     Book:
  *       type: object
  *       description: One of the 66 canonical books, named as this translation has it.

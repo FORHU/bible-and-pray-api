@@ -10,6 +10,7 @@ import { handle, positiveIntParam, sendError, uuidParam, validate } from "../uti
 const chapterParams = Joi.object({ version: Joi.string().required(), book: Joi.string().required(), chapter: positiveIntParam });
 const verseParams = chapterParams.keys({ verse: positiveIntParam });
 const idParams = Joi.object({ id: uuidParam });
+const audioQuery = Joi.object({ variant: Joi.string().valid("original", "offline").default("original") });
 const reportBody = Joi.object({
   reason: Joi.string()
     .valid(...reportReasons)
@@ -23,7 +24,7 @@ const reportBody = Joi.object({
  * - GET  /bible/:version/books/:book/chapters/:chapter/voice-overs   (token optional)
  * - POST /bible/:version/books/:book/chapters/:chapter/verses/:verse/voice-over   (audio body)
  * - GET  /voice-overs/mine
- * - GET  /voice-overs/:id/audio
+ * - GET  /voice-overs/:id/audio   (?variant=offline: the compressed copy for offline download)
  * - POST /voice-overs/:id/reports
  */
 export function createVoiceOverRouter({
@@ -96,8 +97,9 @@ export function createVoiceOverRouter({
     "/voice-overs/:id/audio",
     handle(async (req: Request, res) => {
       const params = validate(res, idParams, req.params);
-      if (!params) return;
-      const file = await service.audio(params.id);
+      const query = params && validate(res, audioQuery, req.query);
+      if (!params || !query) return;
+      const file = await service.audio(params.id, query.variant);
       if (!file) return res.status(404).json({ message: "Voice-over not found." });
       if ("signedUrl" in file) {
         const url = await file.signedUrl(req.method === "HEAD");

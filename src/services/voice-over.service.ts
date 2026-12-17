@@ -1,12 +1,21 @@
 import { PrismaClient, ReportReason } from "@prisma/client";
 import { S3Client } from "@aws-sdk/client-s3";
+import path from "path";
 import {
   AUDIO_STORAGE_DIR,
   VOICE_OVER_FLAG_THRESHOLD,
   VOICE_OVER_MAX_BYTES,
   VOICE_OVER_MAX_SECONDS,
 } from "../config";
-import { canonicalBooks, ChapterRef, findTranslationBook, ScriptureError, totalVerses, Verse } from "../models/bible.model";
+import {
+  canonicalBooks,
+  ChapterRef,
+  findTranslationBook,
+  offlineVoicesEnabled as defaultOfflineVoicesEnabled,
+  ScriptureError,
+  totalVerses,
+  Verse,
+} from "../models/bible.model";
 import {
   audioUrl,
   contributorName,
@@ -17,13 +26,23 @@ import {
 } from "../models/voice-over.model";
 import { voiceOverRepository, VoiceOverRow } from "../repositories/voice-over.repository";
 import { InvalidAudioError, inspectAudio } from "../utils/audio.util";
+import logger from "../utils/logger";
 import { getPrisma } from "../utils/prisma";
+import { ffmpegTranscoder, OFFLINE_AUDIO, sha256, Transcoder } from "../utils/transcode.util";
 import { isUniqueViolation } from "../utils/prisma-errors";
 import { FileStorage, LocalFileStorage } from "./audio-storage.service";
-import { PendingUploadNotFoundError, S3PresignedUploadStorage, supportsPresignedUpload } from "./s3-audio-storage.service";
+import { PendingUploadNotFoundError, S3FileStorage, S3PresignedUploadStorage, supportsPresignedUpload } from "./s3-audio-storage.service";
 import { readChapter as defaultReadChapter } from "./bible.service";
 
 const VERSE_RECORDINGS_PREFIX = "verse-recordings/";
+/** Offline copies sit under their own prefix (S3) or folder (local storage). */
+const OFFLINE_RECORDINGS_PREFIX = `${VERSE_RECORDINGS_PREFIX}offline/`;
+
+/** Statuses whose recordings go into offline packs: flagged and under-review ones stay out. */
+export const OFFLINE_STATUSES = ["active", "approved"] as const;
+
+/** Failed attempts after which the retry job stops trying to make a recording's offline copy. */
+export const OFFLINE_MAX_ATTEMPTS = 5;
 
 /**
  * Which verse a Bible recording belongs to - the only thing the presigned-upload "pending" key
@@ -44,6 +63,12 @@ type Deps = {
   readChapter: (ref: ChapterRef) => Promise<Verse[]>;
   limits?: Partial<VoiceOverLimits>;
   flagThreshold?: number;
+  /** Where offline copies go. Defaults to [storage]. */
+  offlineStorage?: FileStorage;
+  /** Makes offline copies. Without one, none are made. */
+  transcode?: Transcoder | null;
+  /** The per-translation rights switch. */
+  offlineVoicesEnabled?: (version: string) => boolean;
 };
 
 /** Many listeners may report at once; each report waits for the row lock on its voice-over. */
@@ -54,7 +79,16 @@ const txOptions = { maxWait: 10_000, timeout: 10_000 };
  * Both rules are unique constraints in the database, so they hold under any concurrency; the
  * checks before inserting only make the common case answer with the right message early.
  */
-export function createVoiceOverService({ db, storage, readChapter, limits: given = {}, flagThreshold = VOICE_OVER_FLAG_THRESHOLD }: Deps) {
+export function createVoiceOverService({
+  db,
+  storage,
+  readChapter,
+  limits: given = {},
+  flagThreshold = VOICE_OVER_FLAG_THRESHOLD,
+  offlineStorage = storage,
+  transcode = null,
+  offlineVoicesEnabled = defaultOfflineVoicesEnabled,
+}: Deps) {
   const limits: VoiceOverLimits = {
     maxBytes: VOICE_OVER_MAX_BYTES,
     minMs: 1000,
@@ -112,6 +146,37 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
     if (await repo().liveAtVerse({ version: ref.version, bookId: ref.book, chapter: ref.chapter, verse: ref.verse })) throw VoiceOverErrors.verseTaken();
   }
 
+  /**
+   * Makes and records [row]'s compressed offline copy. Never throws: a failure is counted and the
+   * retry job tries again later, so a recording goes live whether or not its copy could be made.
+   */
+  async function makeOfflineCopy(row: VoiceOverRow, original?: Buffer) {
+    if (!transcode || row.offlineKey) return false;
+    let hash = row.sha256 ?? undefined;
+    let savedKey: string | undefined;
+    try {
+      const audio = original ?? (await storage.read(row.audioKey));
+      hash ??= sha256(audio);
+      const copy = await transcode(audio, row.mimeType === "audio/wav" ? "wav" : "m4a");
+      savedKey = await offlineStorage.save(copy, { contentType: OFFLINE_AUDIO.mimeType, extension: OFFLINE_AUDIO.extension });
+      const recorded = await repo().setOffline(row.id, {
+        sha256: hash,
+        offlineKey: savedKey,
+        offlineMimeType: OFFLINE_AUDIO.mimeType,
+        offlineSizeBytes: copy.length,
+        offlineSha256: sha256(copy),
+      });
+      // Another worker recorded its copy first: keep that one.
+      if (!recorded) await offlineStorage.remove(savedKey).catch(() => undefined);
+      return recorded;
+    } catch (error) {
+      if (savedKey) await offlineStorage.remove(savedKey).catch(() => undefined);
+      logger.warn("Offline copy of a voice-over failed", { voiceOverId: row.id, error: error instanceof Error ? error.message : String(error) });
+      await repo().offlineFailed(row.id, hash).catch(() => undefined);
+      return false;
+    }
+  }
+
   async function submit(input: VerseUpload & { audio: Buffer }, id?: string) {
     const { userId, version, book, chapter, verse, audio } = input;
     if (!findTranslationBook(version, book)) throw VoiceOverErrors.verseNotFound();
@@ -129,7 +194,9 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
         mimeType: info.mimeType,
         sizeBytes: audio.length,
         durationMs: info.durationMs,
+        sha256: sha256(audio),
       });
+      await makeOfflineCopy(row, audio);
       return view(row, userId);
     } catch (error) {
       await storage.remove(audioKey).catch(() => undefined);
@@ -210,11 +277,30 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
       }
     },
 
-    /** The file to stream, or null when there is no such voice-over or it was removed. */
-    async audio(id: string) {
+    /**
+     * The file to stream, or null when there is no such voice-over or it was removed. The offline
+     * variant is the compressed copy, and only for recordings that go into offline packs: its
+     * translation's rights switch is on, it is active or approved, and its copy has been made.
+     */
+    async audio(id: string, variant: "original" | "offline" = "original") {
       const row = await repo().find(id);
       if (!row || row.status === "removed") return null;
-      return { ...storage.locate(row.audioKey), size: row.sizeBytes, mimeType: row.mimeType };
+      if (variant === "original") return { ...storage.locate(row.audioKey), size: row.sizeBytes, mimeType: row.mimeType };
+      const included = (OFFLINE_STATUSES as readonly string[]).includes(row.status) && offlineVoicesEnabled(row.version);
+      if (!included || !row.offlineKey || !row.offlineMimeType || row.offlineSizeBytes == null) return null;
+      return { ...offlineStorage.locate(row.offlineKey), size: row.offlineSizeBytes, mimeType: row.offlineMimeType };
+    },
+
+    /**
+     * Makes offline copies that are missing: recordings saved before offline copies existed, and
+     * ones whose copy failed. Run by the retry job and the backfill script.
+     */
+    async makeMissingOfflineCopies({ limit = 20, maxAttempts = OFFLINE_MAX_ATTEMPTS } = {}) {
+      if (!transcode) return { attempted: 0, made: 0 };
+      const rows = await repo().needingOffline(limit, maxAttempts);
+      let made = 0;
+      for (const row of rows) if (await makeOfflineCopy(row)) made++;
+      return { attempted: rows.length, made };
     },
 
     async progress(version: string) {
@@ -228,12 +314,16 @@ export function createVoiceOverService({ db, storage, readChapter, limits: given
 export type VoiceOverService = ReturnType<typeof createVoiceOverService>;
 
 const localStorage = new LocalFileStorage(AUDIO_STORAGE_DIR);
+const localOfflineStorage = new LocalFileStorage(path.join(AUDIO_STORAGE_DIR, "offline"));
 const bucket = process.env.AUDIO_S3_BUCKET?.trim();
+const s3 = bucket ? new S3Client({}) : null;
 
 export default createVoiceOverService({
   db: getPrisma,
-  storage: bucket
-    ? new S3PresignedUploadStorage<VerseUpload>(bucket, new S3Client({}), localStorage, VERSE_RECORDINGS_PREFIX, pendingKey)
+  storage: bucket && s3
+    ? new S3PresignedUploadStorage<VerseUpload>(bucket, s3, localStorage, VERSE_RECORDINGS_PREFIX, pendingKey)
     : localStorage,
+  offlineStorage: bucket && s3 ? new S3FileStorage(bucket, s3, localOfflineStorage, OFFLINE_RECORDINGS_PREFIX) : localOfflineStorage,
+  transcode: ffmpegTranscoder(),
   readChapter: defaultReadChapter,
 });
