@@ -1,9 +1,11 @@
 import type { CanonicalBook } from "./canon";
 import { translations } from "./translations";
+import { offlineVoicesEnabled } from "./translations/offline-voices-rights";
 
 export { canonicalBooks, findCanonicalBook, totalVerses } from "./canon";
 export type { CanonicalBook } from "./canon";
 export { translations };
+export { offlineVoicesEnabled };
 
 /** The wldeh/bible-api commit every chapter is read from. Immutable, so chapters are cached for good. */
 export const revision = "1d6987e268fcadb1e96ceb487e3d365a5e837f4a";
@@ -16,6 +18,8 @@ export type TextDirection = "ltr" | "rtl";
 
 export type Translation = {
   id: string;
+  /** Immutable source revision used for this translation's cached chapters. */
+  revision?: string;
   name: string;
   abbreviation: string;
   language: string;
@@ -38,8 +42,15 @@ export const findTranslation = (id: string) => translations.find(item => item.id
 export const findTranslationBook = (version: string, book: string) =>
   findTranslation(version)?.books.find(item => item.id === book);
 
+/** Existing translations inherit the original provider revision; imported translations pin their own source. */
+export const translationRevision = (version: string) => findTranslation(version)?.revision ?? revision;
+
 /** What `/versions` sends: everything but the book table and the repairs to the provider's copy. */
-export const publicTranslation = ({ books: _books, letters: _letters, merged: _merged, ...rest }: Translation) => rest;
+export const publicTranslation = ({ books: _books, letters: _letters, merged: _merged, revision: _revision, ...rest }: Translation) => ({
+  ...rest,
+  /** Whether this translation's voices can be downloaded for offline listening (see offline-voices-rights.ts). */
+  offlineVoices: offlineVoicesEnabled(rest.id),
+});
 
 /** What `/:version/books` sends for one book. */
 export const publicBook = ({ folder: _folder, ...rest }: TranslationBook) => rest;

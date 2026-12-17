@@ -20,7 +20,11 @@
     "prisma:studio": "prisma studio",
     "postinstall": "prisma generate",
     "role:grant": "ts-node --files src/scripts/grant-role.ts",
-    "translation:admit": "ts-node --files src/scripts/admit-translation.ts"
+    "translation:admit": "ts-node --files src/scripts/admit-translation.ts",
+    "translation:occb-traditional:admit": "ts-node --files src/scripts/admit-occb-traditional.ts",
+    "translation:korean": "ts-node --files src/scripts/import-korean.ts",
+    "translation:korean:provision": "ts-node --files src/scripts/provision-korean.ts",
+    "voices:offline:backfill": "ts-node --files src/scripts/backfill-offline-voices.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1185.0",
@@ -34,6 +38,7 @@
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
     "express-rate-limit": "^7.1.0",
+    "fast-xml-parser": "5.12.1",
     "handlebars": "^4.7.8",
     "helmet": "^7.0.0",
     "joi": "^17.11.0",
@@ -64,10 +69,12 @@
     "@types/swagger-ui-express": "^4.1.8",
     "@typescript-eslint/eslint-plugin": "^6.7.4",
     "@typescript-eslint/parser": "^6.7.4",
+    "ajv": "8.20.0",
     "chai": "^4.3.10",
     "eslint": "^8.51.0",
     "eslint-config-prettier": "^9.0.0",
     "eslint-plugin-prettier": "^5.0.0",
+    "fflate": "0.8.3",
     "mocha": "^12.0.3",
     "nodemon": "^3.0.1",
     "prettier": "^3.0.3",

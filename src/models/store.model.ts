@@ -22,6 +22,8 @@ export const StoreErrors = {
   providerFailed: () => new StoreError(502, "payment_provider_error", "The payment provider could not be reached. Please try again."),
   unknownProvider: () => new StoreError(404, "unknown_provider", "Unknown payment provider."),
   invalidSignature: () => new StoreError(400, "invalid_signature", "Invalid webhook signature."),
+  offlineVoicesUnavailable: () =>
+    new StoreError(409, "offline_voices_unavailable", "Voices for this translation can't be downloaded for offline listening yet."),
   invalidPrice: () => new StoreError(400, "invalid_price", "A price needs a whole number of cents and a three-letter currency code."),
 };
 

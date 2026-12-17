@@ -53,6 +53,7 @@ const SCRIPTURE_PATHS = [
   "/v1/bible/{version}/books",
   "/v1/bible/{version}/books/{book}/chapters/{chapter}",
   "/v1/bible/{version}/books/{book}/chapters/{chapter}/verses/{verse}",
+  "/v1/bible/{version}/canonical/{book}/{chapter}/{verse}",
 ];
 
 /**
@@ -87,6 +88,7 @@ const PREEXISTING_PATHS = [
   "/v1/store/books",
   "/v1/store/books/{bookId}/download",
   "/v1/store/books/{bookId}/purchases",
+  "/v1/store/books/{bookId}/voices",
   "/v1/store/entitlements",
   "/v1/store/purchases/{id}",
   "/v1/store/purchases/{id}/confirm",
@@ -116,9 +118,9 @@ const schema = (name: string) => doc.components.schemas[name];
 const okSchema = (route: string) => doc.paths[route].get.responses["200"].content?.["application/json"].schema ?? {};
 
 describe("The OpenAPI document", () => {
-  it("documents the four scripture routes alongside everything that was already there", () => {
+  it("documents the scripture routes alongside everything that was already there", () => {
     expect(documentedPaths()).to.deep.equal(EXPECTED_PATHS);
-    expect(documentedPaths()).to.have.lengthOf(39);
+    expect(documentedPaths()).to.have.lengthOf(41);
   });
 
   it("asks for no token on any scripture route", () => {
@@ -145,6 +147,20 @@ describe("The OpenAPI document", () => {
     expect(schema("Chapter").required).to.deep.equal(["version", "book", "chapter", "verses"]);
     expect(schema("Passage").required).to.deep.equal(["version", "book", "chapter", "verse", "text"]);
     expect(schema("Verse").required).to.deep.equal(["verse", "text"]);
+  });
+
+  it("documents Korean source counts and canonical lookup resolutions", () => {
+    expect(schema("Book").properties).to.have.property("sourceVerses");
+    expect(okSchema("/v1/bible/{version}/canonical/{book}/{chapter}/{verse}")).to.deep.equal({
+      $ref: "#/components/schemas/KoreanCanonicalResolution",
+    });
+    expect(schema("KoreanCanonicalResolution").required).to.include.members([
+      "referenceSystem", "canonicalReference", "resolution", "sourceRows",
+    ]);
+    const chapterPath = "/v1/bible/{version}/books/{book}/chapters/{chapter}";
+    const verseUnavailable = doc.paths[`${chapterPath}/verses/{verse}`].get.responses["503"];
+    expect(verseUnavailable).to.have.property("content");
+    expect(verseUnavailable).to.deep.equal(doc.paths[chapterPath].get.responses["503"]);
   });
 });
 

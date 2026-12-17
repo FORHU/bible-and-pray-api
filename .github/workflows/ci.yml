@@ -69,6 +69,60 @@ jobs:
           # installed from a git URL and no submodule, so the token is not left in .git/config.
           persist-credentials: false
 
+      - name: Download and verify the pinned Korean source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_path="$RUNNER_TEMP/kor-korean.osis.xml"
+          curl --fail --location --silent --show-error \
+            "https://raw.githubusercontent.com/seven1m/open-bibles/68b2745a4373/kor-korean.osis.xml" \
+            --output "$source_path"
+
+          actual_size="$(wc -c < "$source_path" | tr -d '[:space:]')"
+          if [[ "$actual_size" != "5789781" ]]; then
+            echo "::error::Pinned Korean source has an unexpected byte size."
+            exit 1
+          fi
+
+          actual_sha256="$(sha256sum "$source_path" | awk '{print $1}')"
+          if [[ "$actual_sha256" != "fa55e0dcd7ee1dd3cced563b1e3108c01c6bd774f095a3e773996c4b0a2e7f24" ]]; then
+            echo "::error::Pinned Korean source SHA-256 verification failed."
+            exit 1
+          fi
+
+          echo "KOREAN_OSIS_TEST_FILE=$source_path" >> "$GITHUB_ENV"
+
+      - name: Download and verify the pinned OCCB Traditional source
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive_path="$RUNNER_TEMP/cmncbt_usfm.zip"
+          curl --fail --location --silent --show-error \
+            --retry 5 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 20 --max-time 180 \
+            "https://ebible.org/Scriptures/cmncbt_usfm.zip" \
+            --output "$archive_path"
+
+          actual_size="$(wc -c < "$archive_path" | tr -d '[:space:]')"
+          if [[ "$actual_size" != "1425512" ]]; then
+            echo "::error::Pinned OCCB Traditional source has an unexpected byte size."
+            exit 1
+          fi
+
+          actual_sha256="$(sha256sum "$archive_path" | awk '{print $1}')"
+          if [[ "$actual_sha256" != "ff572d70f636f61d3556aa089d7a19135935c0abfe4118a995018e7a8b56b719" ]]; then
+            echo "::error::Pinned OCCB Traditional source SHA-256 verification failed."
+            exit 1
+          fi
+
+          echo "OCCB_TRADITIONAL_USFM_TEST_FILE=$archive_path" >> "$GITHUB_ENV"
+          echo "OCCB_TRADITIONAL_REQUIRE_REAL_SOURCE=1" >> "$GITHUB_ENV"
+
+      - name: Install ffmpeg
+        # The offline voice copies are made with ffmpeg (as in the Docker image); its test needs
+        # the real binary. Installed only if the runner image lacks it.
+        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+
       - name: Set up Node.js
         # v5 also runs on Node 24. Its automatic packageManager-based caching sits in an
         # else-if behind an explicit `cache`, so the line below still decides, and it still
