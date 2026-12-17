@@ -180,9 +180,6 @@ The existing audio URL checks the recording's moderation status and redirects to
 ```
 - `VOICE_OVER_MAX_BYTES` / `VOICE_OVER_MAX_SECONDS` — upload limits. Defaults 6 MB and 30 seconds.
 - `VOICE_OVER_FLAG_THRESHOLD` — reports from different listeners that flag a voice-over. Default 6.
-- `PAYMENT_PROVIDER` — `sandbox` for a fake provider in development (refused in production). Unset:
-  book purchases answer 503.
-- `PAYMENT_WEBHOOK_SECRET` — signs sandbox webhooks.
 - `TEST_DATABASE_URL` — a separate, disposable database for the database-backed tests. Its tables
   are emptied before every test and the target is validated first, so it can never be the
   development database (see Testing).
@@ -335,15 +332,8 @@ repairs were approved one text at a time and live in `sources.ts`: Arabic's sing
 | `GET` | `/v1/admin/voice-overs?scope=review\|reported` | moderator | Moderation queue with reason tallies |
 | `GET` | `/v1/admin/voice-overs/:id` | moderator | One voice-over with its reports and decisions |
 | `POST` | `/v1/admin/voice-overs/:id/decision` | moderator | `{ action: review\|approve\|remove, note? }` |
-| `PUT` | `/v1/admin/store/books/:bookId/price` | admin | `{ amountCents, currency, active }` |
-| `GET` | `/v1/store/books` | user | Prices and what you own |
-| `GET` | `/v1/store/entitlements` | user | Books you own (restore on a new device) |
-| `POST` | `/v1/store/books/:bookId/purchases` | user | Start (or resume) a purchase |
-| `GET` | `/v1/store/purchases/:id` | user | One of your purchases |
-| `POST` | `/v1/store/purchases/:id/confirm` | user | `{ proof? }`: settle it with the provider |
-| `GET` | `/v1/store/books/:bookId/download?version=` | owner | The whole book for offline reading |
-| `POST` | `/v1/payments/webhooks/:provider` | signature | Provider notifications |
-| `POST` | `/v1/payments/sandbox/payments/:paymentId/:outcome` | user, dev | Sandbox: pay, decline or cancel |
+| `GET` | `/v1/store/books/:bookId/download?version=` | user | The whole book for offline reading (free) |
+| `GET` | `/v1/store/books/:bookId/voices?version=` | user | The book's offline voice files (free; the translation's rights switch must be on) |
 
 Errors that break a rule answer `{ message, code }`; `message` is written for the user.
 
@@ -364,11 +354,9 @@ Errors that break a rule answer `{ message, code }`; `message` is written for th
   or remove at any point before removal). Every decision is logged with who made it.
 - *Uploads*: format (PCM WAV or MP4 audio), duration and size are read from the file itself
   (`src/utils/audio.util.ts`); storage keys are generated server-side.
-- *Purchases*: the price is copied from `book_prices` (never from the client); `open_key` allows one
-  pending purchase per user and book; ownership is a `book_entitlements` row (unique per user and
-  book) created only when the provider confirms the payment, by `confirm` or by a signed webhook.
-  Webhook events are recorded once (`payment_events`), and every status change is conditional, so
-  repeated callbacks change nothing. Downloads read the entitlement and never create a payment.
+- *Offline downloads*: free for every signed-in reader, with no purchase. Voices download only for
+  translations whose rights switch is on. The old `book_prices`, `book_purchases`,
+  `book_entitlements` and `payment_events` tables are no longer used by the code but keep their rows.
 
 **Staff roles.** Give an existing account a role with:
 
