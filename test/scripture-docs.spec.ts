@@ -156,6 +156,10 @@ describe("The OpenAPI document", () => {
     expect(schema("KoreanCanonicalResolution").required).to.include.members([
       "referenceSystem", "canonicalReference", "resolution", "sourceRows",
     ]);
+    const chapterPath = "/v1/bible/{version}/books/{book}/chapters/{chapter}";
+    const verseUnavailable = doc.paths[`${chapterPath}/verses/{verse}`].get.responses["503"];
+    expect(verseUnavailable).to.have.property("content");
+    expect(verseUnavailable).to.deep.equal(doc.paths[chapterPath].get.responses["503"]);
   });
 });
 

@@ -1,4 +1,5 @@
 import { expect } from "chai";
+import Ajv from "ajv";
 import express from "express";
 import { describe, it } from "mocha";
 import request from "supertest";
@@ -7,6 +8,25 @@ import { canonicalOsisReferences, KOREAN_SOURCE_EXTRAS, KOREAN_SOURCE_GAPS } fro
 import { createKoreanBibleService } from "../src/services/korean-bible.service";
 import { createBibleRouter } from "../src/routes/bible.route";
 import type { ChapterRef, Verse } from "../src/models/bible.model";
+import spec from "../src/docs/swagger";
+
+const chapterPath = "/v1/bible/{version}/books/{book}/chapters/{chapter}";
+const passagePath = `${chapterPath}/verses/{verse}`;
+const document = spec as {
+  components: { schemas: Record<string, object> };
+  paths: Record<string, { get: { responses: Record<string, {
+    content: { "application/json": { schema: object } };
+  }> } }>;
+};
+
+function responseValidator(route: string, component?: string) {
+  // OpenAPI annotation keywords (for example `example`) do not constrain JSON instances.
+  return new Ajv({ strict: false, allErrors: true }).compile({
+    components: document.components,
+    ...(component ? { $ref: `#/components/schemas/${component}` }
+      : document.paths[route].get.responses["200"].content["application/json"].schema),
+  });
+}
 
 function appWith() {
   const gaps = new Set(KOREAN_SOURCE_GAPS.map(gap => `${gap.book} ${gap.chapter}:${gap.verse}`));
@@ -35,6 +55,46 @@ function appWith() {
 }
 
 describe("Korean Bible routes", () => {
+  it("validates the actual Korean chapter response against its documented alternatives", async () => {
+    const result = await request(appWith()).get("/api/v1/bible/kor-korean/books/luke/chapters/23").expect(200);
+    const validate = responseValidator(chapterPath);
+    const validateKorean = responseValidator(chapterPath, "KoreanChapter");
+
+    expect(validate(result.body), JSON.stringify(validate.errors)).to.equal(true);
+    expect(validateKorean(result.body), JSON.stringify(validateKorean.errors)).to.equal(true);
+    expect(validate({ ...result.body, verses: [{ ...result.body.verses[0], text: 123 }] })).to.equal(false);
+    const withoutSourceRevision = { ...result.body };
+    delete withoutSourceRevision.sourceRevision;
+    expect(validateKorean(withoutSourceRevision)).to.equal(false);
+  });
+
+  it("validates the actual Korean source-verse response against its documented alternatives", async () => {
+    const result = await request(appWith())
+      .get("/api/v1/bible/kor-korean/books/genesis/chapters/1/verses/1").expect(200);
+    const validate = responseValidator(passagePath);
+    const validateKorean = responseValidator(passagePath, "KoreanPassage");
+
+    expect(validate(result.body), JSON.stringify(validate.errors)).to.equal(true);
+    expect(validateKorean(result.body), JSON.stringify(validateKorean.errors)).to.equal(true);
+    expect(validate({ ...result.body, text: 123 })).to.equal(false);
+    const withoutSourceReference = { ...result.body };
+    delete withoutSourceReference.sourceReference;
+    expect(validateKorean(withoutSourceReference)).to.equal(false);
+  });
+
+  it("continues to validate ordinary non-Korean chapter and verse responses", async () => {
+    const app = express();
+    app.use("/api/v1/bible", createBibleRouter(async () => [{ verse: 1, text: "non-Korean response fixture" }]));
+    for (const [route, url] of [
+      [chapterPath, "/api/v1/bible/en-asv/books/genesis/chapters/1"],
+      [passagePath, "/api/v1/bible/en-asv/books/genesis/chapters/1/verses/1"],
+    ]) {
+      const result = await request(app).get(url).expect(200);
+      const validate = responseValidator(route);
+      expect(validate(result.body), JSON.stringify(validate.errors)).to.equal(true);
+    }
+  });
+
   it("serves source-numbered chapter rows with mapping metadata and a separate Luke absence note", async () => {
     const result = await request(appWith()).get("/api/v1/bible/kor-korean/books/luke/chapters/23").expect(200);
 
