@@ -197,7 +197,7 @@
  *         content:
  *           application/json:
  *             schema:
- *               oneOf:
+ *               anyOf:
  *                 - { $ref: '#/components/schemas/Chapter' }
  *                 - { $ref: '#/components/schemas/KoreanChapter' }
  *       304: { description: The chapter has not changed. }
@@ -228,7 +228,7 @@
  *         content:
  *           application/json:
  *             schema:
- *               oneOf:
+ *               anyOf:
  *                 - { $ref: '#/components/schemas/Passage' }
  *                 - { $ref: '#/components/schemas/KoreanPassage' }
  *       304: { description: The verse has not changed. }
@@ -238,6 +238,7 @@
  *       500: { description: "Unable to read or store scripture.", content: { application/json: { schema: { $ref: '#/components/schemas/ScriptureError' } } } }
  *       502: { description: "The scripture provider is unavailable or sent an invalid chapter.", content: { application/json: { schema: { $ref: '#/components/schemas/ScriptureError' } } } }
  *       504: { description: "The scripture provider timed out.", content: { application/json: { schema: { $ref: '#/components/schemas/ScriptureError' } } } }
+ *       503: { description: "The provisioned Korean source is unavailable or invalid.", content: { application/json: { schema: { $ref: '#/components/schemas/ScriptureError' } } } }
  *
  * /v1/bible/{version}/canonical/{book}/{chapter}/{verse}:
  *   get:
