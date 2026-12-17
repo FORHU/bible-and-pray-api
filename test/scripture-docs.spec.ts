@@ -88,6 +88,7 @@ const PREEXISTING_PATHS = [
   "/v1/store/books",
   "/v1/store/books/{bookId}/download",
   "/v1/store/books/{bookId}/purchases",
+  "/v1/store/books/{bookId}/voices",
   "/v1/store/entitlements",
   "/v1/store/purchases/{id}",
   "/v1/store/purchases/{id}/confirm",
@@ -119,7 +120,7 @@ const okSchema = (route: string) => doc.paths[route].get.responses["200"].conten
 describe("The OpenAPI document", () => {
   it("documents the scripture routes alongside everything that was already there", () => {
     expect(documentedPaths()).to.deep.equal(EXPECTED_PATHS);
-    expect(documentedPaths()).to.have.lengthOf(40);
+    expect(documentedPaths()).to.have.lengthOf(41);
   });
 
   it("asks for no token on any scripture route", () => {

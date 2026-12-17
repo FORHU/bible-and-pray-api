@@ -143,10 +143,15 @@
  *     summary: Stream a voice-over (supports Range)
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *       - in: query
+ *         name: variant
+ *         description: offline for the compressed copy (AAC 32 kbps) used by offline voice downloads.
+ *         schema: { type: string, enum: [original, offline], default: original }
  *     responses:
  *       200: { description: The recording. }
  *       206: { description: Part of the recording. }
- *       404: { description: No such voice-over, or it was removed. }
+ *       307: { description: Stored in S3; redirects to a signed link valid for 5 minutes. }
+ *       404: { description: "No such voice-over, or it was removed. For variant=offline also: not in offline packs (flagged, rights switch off) or its copy is not made yet." }
  *
  * /v1/voice-overs/{id}/reports:
  *   post:
@@ -302,6 +307,27 @@
  *     responses:
  *       200: { description: "{ format: biblenprayer.book.v1, translation, book, chapters: [{ chapter, verses }], generatedAt }" }
  *       403: { description: You do not own this book (not_owned). }
+ *
+ * /v1/store/books/{bookId}/voices:
+ *   get:
+ *     tags: [Store]
+ *     summary: List an owned book's voice-overs for offline listening
+ *     description: >
+ *       The manifest of the book's offline voice files: live recordings that are active or approved
+ *       and whose compressed copy (AAC 32 kbps, M4A) is ready. Download each file from its audioUrl
+ *       (the public audio route with variant=offline) and check it against sha256. Only for
+ *       translations whose offline voices rights were signed off; every fetch is logged. Send the
+ *       last ETag in If-None-Match to get 304 when nothing changed. Limited to 120 a reader an hour.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: bookId, required: true, schema: { type: string } }
+ *       - { in: query, name: version, schema: { type: string, default: en-asv } }
+ *     responses:
+ *       200: { description: "{ format: biblenprayer.voices.v1, translation, book, revision, totalBytes, pending, items: [{ id, chapter, verse, durationMs, sizeBytes, sha256, mimeType, contributorName, audioUrl }] }" }
+ *       304: { description: Unchanged since the ETag sent. }
+ *       403: { description: You do not own this book (not_owned). }
+ *       409: { description: "Offline voices are not available for this translation yet (offline_voices_unavailable)." }
+ *       429: { description: Too many manifest requests (rate_limited). }
  *
  * /v1/payments/webhooks/{provider}:
  *   post:

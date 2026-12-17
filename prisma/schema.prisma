@@ -65,6 +65,7 @@ model User {
   reports       VoiceOverReport[]
   purchases     BookPurchase[]
   entitlements  BookEntitlement[]
+  voiceManifestFetches VoiceManifestFetch[]
   chapterReads  ChapterRead[]
   prayerRequests PrayerRequest[] @relation("PrayerRequestOwner")
   savedPrayerRequests PrayerSave[]
@@ -251,6 +252,15 @@ model VoiceOver {
   createdAt   DateTime        @default(now()) @map("created_at")
   flaggedAt   DateTime?       @map("flagged_at")
   removedAt   DateTime?       @map("removed_at")
+  /// SHA-256 of the recording as uploaded.
+  sha256      String?
+  /// The compressed copy served for offline download (AAC in M4A). Null until it is made.
+  offlineKey       String? @unique @map("offline_key")
+  offlineMimeType  String? @map("offline_mime_type")
+  offlineSizeBytes Int?    @map("offline_size_bytes")
+  offlineSha256    String? @map("offline_sha256")
+  /// Failed attempts to make the offline copy; the retry job stops after a few.
+  offlineAttempts  Int     @default(0) @map("offline_attempts")
 
   user    User               @relation("VoiceOverContributor", fields: [userId], references: [id], onDelete: Restrict)
   reports VoiceOverReport[]
@@ -261,6 +271,23 @@ model VoiceOver {
   @@index([version, bookId, chapter])
   @@index([status])
   @@map("voice_overs")
+}
+
+/// Who fetched which book's voice manifest (the list of offline voice files), for rights
+/// reporting and to spot abuse.
+model VoiceManifestFetch {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  version   String
+  bookId    String   @map("book_id")
+  items     Int
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([version, bookId, createdAt])
+  @@map("voice_manifest_fetches")
 }
 
 enum ReportReason {

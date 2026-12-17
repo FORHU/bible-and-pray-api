@@ -4,7 +4,8 @@ WORKDIR /app
 
 # tzdata so node-cron resolves a real zone. Without it every schedule silently
 # runs on UTC, which is 8 hours off the audience this app is built for.
-RUN apk add --no-cache tzdata
+# ffmpeg makes the compressed offline copy of each voice-over (src/utils/transcode.util.ts).
+RUN apk add --no-cache tzdata ffmpeg
 ENV TZ=Asia/Manila
 
 # Dependencies first, so a source-only change reuses this layer. prisma/ is
