@@ -9,6 +9,7 @@ import { jsonBody } from "../src/middleware/body.middleware";
 import { ChapterRef, publicTranslation, translations, Verse } from "../src/models/bible.model";
 import { StoreError, StoreErrors } from "../src/models/store.model";
 import { offlineVoicesEnabled, offlineVoicesRights } from "../src/models/translations/offline-voices-rights";
+import { validateEnvironment } from "../src/utils/environment";
 import { createStoreRouter, manifestLimiter } from "../src/routes/store.route";
 import { createVoiceOverRouter } from "../src/routes/voice-over.route";
 import { createOfflineVoiceService, OfflineVoiceService } from "../src/services/offline-voice.service";
@@ -46,7 +47,7 @@ describe("Offline voices rights switch", () => {
     for (const translation of translations) {
       expect(offlineVoicesRights, translation.id).to.have.property(translation.id);
       expect(offlineVoicesRights[translation.id].enabled, translation.id).to.equal(false);
-      expect(offlineVoicesEnabled(translation.id), translation.id).to.equal(false);
+      expect(offlineVoicesEnabled(translation.id, {}), translation.id).to.equal(false);
     }
   });
 
@@ -56,8 +57,27 @@ describe("Offline voices rights switch", () => {
     }
   });
 
+  it("turns listed translations on for testing, outside production only", () => {
+    const testing = { NODE_ENV: "development", OFFLINE_VOICES_TEST_TRANSLATIONS: " en-asv , de-tkw," };
+    expect(offlineVoicesEnabled("en-asv", testing)).to.equal(true);
+    expect(offlineVoicesEnabled("de-tkw", testing)).to.equal(true);
+    expect(offlineVoicesEnabled("es-bes", testing)).to.equal(false);
+
+    for (const NODE_ENV of ["production", " Production "]) {
+      expect(offlineVoicesEnabled("en-asv", { ...testing, NODE_ENV }), NODE_ENV).to.equal(false);
+    }
+  });
+
+  it("warns at startup while the test setting is on, and when production ignores it", () => {
+    const on = validateEnvironment({ NODE_ENV: "development", OFFLINE_VOICES_TEST_TRANSLATIONS: "en-asv" }).warnings;
+    expect(on.some(w => w.includes("Offline voices are on for testing in en-asv"))).to.equal(true);
+
+    const ignored = validateEnvironment({ NODE_ENV: "production", OFFLINE_VOICES_TEST_TRANSLATIONS: "en-asv" }).warnings;
+    expect(ignored.some(w => w.includes("ignored in production"))).to.equal(true);
+  });
+
   it("treats an unknown translation as off", () => {
-    expect(offlineVoicesEnabled("xx-unknown")).to.equal(false);
+    expect(offlineVoicesEnabled("xx-unknown", {})).to.equal(false);
   });
 
   it("tells clients whether a translation offers offline voices", () => {

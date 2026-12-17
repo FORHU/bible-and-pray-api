@@ -1,4 +1,5 @@
 import { parseDurationToMs } from "./duration.util";
+import { offlineVoicesTestTranslations } from "../models/translations/offline-voices-rights";
 
 /**
  * Checks the environment before anything uses it, so a misconfigured deployment refuses to start
@@ -146,6 +147,16 @@ export function validateEnvironment(env: NodeJS.ProcessEnv): EnvironmentReport {
           "credentials come from another source such as an IAM role.",
       );
     }
+  }
+
+  const testVoices = given(env.OFFLINE_VOICES_TEST_TRANSLATIONS);
+  if (testVoices && isProduction(env)) {
+    warnings.push("OFFLINE_VOICES_TEST_TRANSLATIONS is ignored in production: offline voices follow the rights switches only.");
+  } else if (testVoices) {
+    warnings.push(
+      `Offline voices are on for testing in ${offlineVoicesTestTranslations(env).join(", ")} ` +
+        "(OFFLINE_VOICES_TEST_TRANSLATIONS), whatever their rights switch says. Development only.",
+    );
   }
 
   return { errors, warnings };
