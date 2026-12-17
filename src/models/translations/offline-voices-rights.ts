@@ -40,5 +40,22 @@ export const offlineVoicesRights: Record<string, OfflineVoicesRights> = {
   "es-bes": { enabled: false, pending: publicDomain },
 };
 
-/** True only for a translation whose offline voices rights were signed off. Unknown ids are off. */
-export const offlineVoicesEnabled = (version: string) => offlineVoicesRights[version]?.enabled === true;
+/**
+ * For testing only: translations listed in `OFFLINE_VOICES_TEST_TRANSLATIONS` (comma-separated ids,
+ * for example `en-asv`) offer offline voices as if their switch were on. Ignored whenever
+ * `NODE_ENV=production`, so it can never stand in for the rights check on a live server.
+ */
+export const offlineVoicesTestTranslations = (env: NodeJS.ProcessEnv): string[] =>
+  (env.NODE_ENV ?? "").trim().toLowerCase() === "production"
+    ? []
+    : (env.OFFLINE_VOICES_TEST_TRANSLATIONS || "")
+        .split(",")
+        .map(id => id.trim())
+        .filter(Boolean);
+
+/**
+ * True for a translation whose offline voices rights were signed off, or, outside production, one
+ * listed in `OFFLINE_VOICES_TEST_TRANSLATIONS`. Unknown ids are off.
+ */
+export const offlineVoicesEnabled = (version: string, env: NodeJS.ProcessEnv = process.env) =>
+  offlineVoicesRights[version]?.enabled === true || offlineVoicesTestTranslations(env).includes(version);
