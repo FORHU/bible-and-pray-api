@@ -4,7 +4,9 @@
  *
  * Those suites empty tables (`TRUNCATE … CASCADE`) before every test, so a misconfigured
  * `TEST_DATABASE_URL` destroys real data. Nothing here trusts a variable's *name*: the URL is
- * parsed and its scheme, host, port and database name are inspected. Checks never run against
+ * parsed by the same strict PostgreSQL URL validator used by the Korean import commands. It
+ * checks the normalized database identity and rejects target-affecting or unsupported URL
+ * options before the original URL can be passed to Prisma. Checks never run against
  * substrings of the raw string, so `postgresql://u:p@prod.example.com/app?options=test` is
  * refused rather than mistaken for a test database.
  *
@@ -22,12 +24,13 @@
  * freeze the development value before `test/setup.ts` has a chance to redirect it.
  */
 import "dotenv/config";
+import { parseKoreanDatabaseIdentity } from "../../src/scripts/admission/korean-import-target";
 
 /** One end of a comparison: a connection URL reduced to the parts that identify a database. */
 export type DatabaseTarget = {
   /** The URL as given, for handing to Prisma. */
   url: string;
-  /** Lowercased, with the local aliases (127.0.0.1, ::1, 0.0.0.0) normalised to "localhost". */
+  /** Normalized, with localhost, 127.0.0.1 and ::1 represented as "localhost". */
   host: string;
   port: number;
   database: string;
@@ -38,10 +41,6 @@ export type DatabaseTarget = {
  * at runtime, so it must still take part in the "same database" check.
  */
 export const DEFAULT_DEVELOPMENT_URL = "postgresql://postgres:postgres@localhost:5432/bible_and_pray?schema=public";
-
-const POSTGRES_DEFAULT_PORT = 5432;
-
-const LOCAL_ALIASES = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"]);
 
 /** A database counts as disposable only when its name carries "test" as a whole word. */
 const DISPOSABLE_NAME = /(?:^|[_-])test(?:[_-]|$)/i;
@@ -65,27 +64,16 @@ export class UnsafeTestDatabaseError extends Error {
 
 /** Reduces a PostgreSQL connection string to the parts that identify a database. */
 export function parseDatabaseUrl(raw: string, label = "database URL"): DatabaseTarget {
-  let url: URL;
+  let identity: ReturnType<typeof parseKoreanDatabaseIdentity>;
   try {
-    url = new URL(raw);
-  } catch {
-    throw new UnsafeTestDatabaseError(`${label} is not a valid URL.`);
+    const parserLabel = label === "TEST_DATABASE_URL" ? "TEST_DATABASE_URL" : "DATABASE_URL";
+    identity = parseKoreanDatabaseIdentity(raw, parserLabel);
+  } catch (error) {
+    const message = (error as Error).message.replace(/^(?:DATABASE_URL|TEST_DATABASE_URL)/, label);
+    throw new UnsafeTestDatabaseError(message);
   }
 
-  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
-    throw new UnsafeTestDatabaseError(`${label} must be a postgresql:// connection string, not "${url.protocol}//".`);
-  }
-
-  const database = decodeURIComponent(url.pathname.replace(/^\//, "")).trim();
-  if (!database) throw new UnsafeTestDatabaseError(`${label} does not name a database.`);
-
-  const hostname = url.hostname.toLowerCase();
-  if (!hostname) throw new UnsafeTestDatabaseError(`${label} does not name a host.`);
-
-  const port = url.port ? Number(url.port) : POSTGRES_DEFAULT_PORT;
-  if (!Number.isInteger(port) || port <= 0) throw new UnsafeTestDatabaseError(`${label} has an invalid port.`);
-
-  return { url: raw, host: LOCAL_ALIASES.has(hostname) ? "localhost" : hostname, port, database };
+  return { url: raw, ...identity };
 }
 
 /** Whether two targets are the same physical database, whatever schema each URL asks for. */

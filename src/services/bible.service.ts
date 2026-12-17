@@ -2,6 +2,8 @@ import axios from "axios";
 import Joi from "joi";
 import { ChapterRef, findTranslation, findTranslationBook, revision, ScriptureError, Translation, Verse } from "../models/bible.model";
 import { chapterRepository } from "../repositories/bible.repository";
+import koreanTranslation from "../models/translations/kor-korean";
+import { koreanBibleService } from "./korean-bible.service";
 
 const mirror = (baseURL: string) => axios.create({ baseURL, timeout: 5000, maxContentLength: 1024 * 1024 });
 
@@ -105,10 +107,15 @@ export async function fetchChapter(ref: ChapterRef, get: ProviderGet = providerG
   return rows.map(({ verse, text }) => ({ verse, text })).sort((a, b) => a.verse - b.verse);
 }
 
-export function createChapterReader(repository = chapterRepository, fetch = fetchChapter) {
+export function createChapterReader(
+  repository = chapterRepository,
+  fetch = fetchChapter,
+  korean = koreanBibleService,
+) {
   const pending = new Map<string, Promise<Verse[]>>();
 
   async function load(ref: ChapterRef) {
+    if (ref.version === koreanTranslation.id) return korean.readChapter(ref);
     const saved = await repository.find(ref);
     if (saved !== null) return saved;
     const verses = await fetch(ref);
