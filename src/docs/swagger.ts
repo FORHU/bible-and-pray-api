@@ -21,7 +21,7 @@ const spec = swaggerJsdoc({
       version: "1.0.0",
       description:
         "Scripture from a pinned revision of wldeh/bible-api, community voice-overs with reporting and moderation, " +
-        "each reader's own reading progress, paid offline books with payment webhooks, and email/password auth " +
+        "each reader's own reading progress, free offline book downloads, and email/password auth " +
         "(JWT access tokens, rotating refresh tokens) with user profiles.\n\n" +
         "Every route answers `{ message }` except the public scripture endpoints (`/v1/bible/versions`, " +
         "`/v1/bible/{version}/books`, chapter and verse reads, and the Korean canonical lookup), which answer bare JSON and need no token.",

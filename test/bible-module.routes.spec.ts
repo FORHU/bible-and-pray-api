@@ -10,15 +10,12 @@ import "../src/config";
 import { createAuth } from "../src/middleware/auth.middleware";
 import { jsonBody } from "../src/middleware/body.middleware";
 import { ScriptureError } from "../src/models/bible.model";
-import { StoreErrors } from "../src/models/store.model";
 import { VoiceOverErrors } from "../src/models/voice-over.model";
 import { createAdminRouter } from "../src/routes/admin.route";
-import { createPaymentsRouter } from "../src/routes/payments.route";
 import { createReadingRouter } from "../src/routes/reading.route";
 import { createStoreRouter } from "../src/routes/store.route";
 import { createVoiceOverRouter } from "../src/routes/voice-over.route";
 import type { ModerationService } from "../src/services/moderation.service";
-import { SandboxGateway } from "../src/services/payments/sandbox.gateway";
 import type { ReadingService } from "../src/services/reading.service";
 import type { StoreService } from "../src/services/store.service";
 import type { VoiceOverService } from "../src/services/voice-over.service";
@@ -51,7 +48,6 @@ function app(options: {
   store?: StoreService;
   reading?: ReadingService;
   roles?: Record<string, ("admin" | "moderator")[]>;
-  sandbox?: SandboxGateway | null;
   maxBytes?: number;
 }) {
   const auth = createAuth({ rolesFor: async id => options.roles?.[id] ?? [] });
@@ -61,9 +57,8 @@ function app(options: {
   const store = options.store ?? fake<StoreService>().service;
   a.use("/api/v1", createVoiceOverRouter({ service: voiceOvers, auth, maxBytes: options.maxBytes ?? 1024 * 1024 }));
   a.use("/api/v1", createReadingRouter({ service: options.reading ?? fake<ReadingService>().service, auth }));
-  a.use("/api/v1/admin", createAdminRouter({ moderation: options.moderation ?? fake<ModerationService>().service, store, auth }));
+  a.use("/api/v1/admin", createAdminRouter({ moderation: options.moderation ?? fake<ModerationService>().service, auth }));
   a.use("/api/v1/store", createStoreRouter({ store, auth }));
-  a.use("/api/v1/payments", createPaymentsRouter({ store, auth, sandbox: () => options.sandbox ?? null }));
   return a;
 }
 
@@ -250,83 +245,24 @@ describe("Admin routes", () => {
     await request(a).post(decision).set("authorization", token()).send({ action: "remove", note: "Profanity", actorId: "x" }).expect(200, { message: { status: "removed" } });
     expect(calls[0].args[0]).to.deep.equal({ id: "6f2a3c1e-0a6b-4d3a-9e0d-1c2b3a4d5e6f", actorId: ALICE, action: "remove", note: "Profanity" });
   });
-
-  it("lets only admins set prices", async () => {
-    const { service, calls } = fake<StoreService>({ setPrice: { bookId: "genesis" } });
-    const price = "/api/v1/admin/store/books/genesis/price";
-    const body = { amountCents: 199, currency: "USD", active: true };
-    await request(app({ store: service, roles: { [ALICE]: ["moderator"] } })).put(price).set("authorization", token()).send(body).expect(403);
-    await request(app({ store: service, roles: { [ALICE]: ["admin"] } })).put(price).set("authorization", token()).send({ ...body, amountCents: -1 }).expect(400);
-    await request(app({ store: service, roles: { [ALICE]: ["admin"] } })).put(price).set("authorization", token()).send(body).expect(200);
-    expect(calls).to.deep.equal([{ method: "setPrice", args: ["genesis", body] }]);
-  });
 });
 
 describe("Store routes", () => {
-  it("buys for the signed-in user only", async () => {
-    const { service, calls } = fake<StoreService>({ purchase: { purchase: { id: "p1" }, checkout: { provider: "sandbox", paymentId: "sbx_1" } } });
-    await request(app({ store: service })).post("/api/v1/store/books/genesis/purchases").expect(401);
-    const res = await request(app({ store: service })).post("/api/v1/store/books/genesis/purchases").set("authorization", token()).send({ userId: "x", amountCents: 1 }).expect(201);
-    expect(res.body.message.checkout.paymentId).to.equal("sbx_1");
-    expect(calls[0].args).to.deep.equal([ALICE, "genesis"]);
-  });
-
-  it("explains why a purchase is refused", async () => {
-    const { service } = fake<StoreService>({ purchase: StoreErrors.alreadyOwned() });
-    const res = await request(app({ store: service })).post("/api/v1/store/books/john/purchases").set("authorization", token()).expect(409);
-    expect(res.body.message).to.equal("You already own this book. You can download it again without purchasing it.");
-  });
-
   it("downloads in the requested translation, English ASV by default", async () => {
     const { service, calls } = fake<StoreService>({ download: { book: { id: "ruth" } } });
     const a = app({ store: service });
+    await request(a).get("/api/v1/store/books/ruth/download").expect(401);
     const res = await request(a).get("/api/v1/store/books/ruth/download").set("authorization", token()).expect(200);
     expect(res.headers["cache-control"]).to.equal("private, no-store");
     await request(a).get("/api/v1/store/books/ruth/download?version=de-tkw").set("authorization", token()).expect(200);
-    expect(calls.map(c => c.args)).to.deep.equal([[ALICE, "ruth", "en-asv"], [ALICE, "ruth", "de-tkw"]]);
+    expect(calls.map(c => c.args)).to.deep.equal([["ruth", "en-asv"], ["ruth", "de-tkw"]]);
   });
 
-  it("confirms with the provider using an optional store receipt", async () => {
-    const { service, calls } = fake<StoreService>({ confirm: { status: "completed" } });
-    await request(app({ store: service }))
-      .post("/api/v1/store/purchases/6f2a3c1e-0a6b-4d3a-9e0d-1c2b3a4d5e6f/confirm")
-      .set("authorization", token())
-      .send({ proof: "receipt-data" })
-      .expect(200, { message: { status: "completed" } });
-    expect(calls[0].args).to.deep.equal([ALICE, "6f2a3c1e-0a6b-4d3a-9e0d-1c2b3a4d5e6f", "receipt-data"]);
-  });
-});
-
-describe("Payment routes", () => {
-  it("hands the webhook's exact bytes and headers to the store", async () => {
-    const { service, calls } = fake<StoreService>({ handleWebhook: { processed: true } });
-    const body = JSON.stringify({ id: "evt_1", paymentId: "sbx_1", status: "succeeded" });
-    await request(app({ store: service }))
-      .post("/api/v1/payments/webhooks/sandbox")
-      .set("content-type", "application/json")
-      .set("x-sandbox-signature", "abc")
-      .send(body)
-      .expect(200, { message: { processed: true } });
-    const [provider, raw, headers] = calls[0].args as [string, Buffer, Record<string, string>];
-    expect(provider).to.equal("sandbox");
-    expect(raw.toString()).to.equal(body);
-    expect(headers["x-sandbox-signature"]).to.equal("abc");
-  });
-
-  it("offers the sandbox pay step only when the sandbox is the provider, for your own payment", async () => {
-    const pay = "/api/v1/payments/sandbox/payments/sbx_1/succeeded";
-    await request(app({})).post(pay).set("authorization", token()).expect(404);
-
-    const sandbox = new SandboxGateway("s");
-    sandbox.register("sbx_1");
-    const { service: notMine } = fake<StoreService>({ ownsPayment: false });
-    await request(app({ store: notMine, sandbox })).post(pay).set("authorization", token()).expect(404);
-    expect(sandbox.status("sbx_1")).to.equal("pending");
-
-    const { service, calls } = fake<StoreService>({ ownsPayment: true, handleWebhook: { processed: true } });
-    await request(app({ store: service, sandbox })).post(pay).set("authorization", token()).expect(200, { message: { status: "succeeded" } });
-    expect(sandbox.status("sbx_1")).to.equal("succeeded");
-    expect(calls.map(c => c.method)).to.deep.equal(["ownsPayment", "handleWebhook"]);
-    await request(app({ store: service, sandbox })).post("/api/v1/payments/sandbox/payments/sbx_1/stolen").set("authorization", token()).expect(400);
+  it("no longer offers buying, prices or payments", async () => {
+    const a = app({});
+    await request(a).get("/api/v1/store/books").set("authorization", token()).expect(404);
+    await request(a).get("/api/v1/store/entitlements").set("authorization", token()).expect(404);
+    await request(a).post("/api/v1/store/books/genesis/purchases").set("authorization", token()).expect(404);
+    await request(a).put("/api/v1/admin/store/books/genesis/price").set("authorization", token()).send({ amountCents: 99, currency: "USD" }).expect(404);
   });
 });

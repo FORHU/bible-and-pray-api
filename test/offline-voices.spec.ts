@@ -137,13 +137,6 @@ describeDb("Offline voices", ({ db }) => {
     return { voiceOvers, voices, originalFiles: original.files, offlineFiles: offline.files };
   };
 
-  async function own(userId: string, bookId = "genesis") {
-    const purchase = await db().bookPurchase.create({
-      data: { userId, bookId, amountCents: 99, currency: "USD", provider: "sandbox", providerPaymentId: `pay-${userId}-${bookId}`, status: "completed" },
-    });
-    return db().bookEntitlement.create({ data: { userId, bookId, purchaseId: purchase.id } });
-  }
-
   describe("offline copies", () => {
     it("makes a compressed copy with checksums when a recording is submitted", async () => {
       const { voiceOvers, offlineFiles } = setup();
@@ -257,16 +250,14 @@ describeDb("Offline voices", ({ db }) => {
   });
 
   describe("manifest", () => {
-    it("lists a book's ready recordings in reading order for its owner", async () => {
+    it("lists a book's ready recordings in reading order, for any signed-in reader", async () => {
       const { voiceOvers, voices } = setup();
-      const owner = await createUser(db());
       const [a, b, c] = [await createUser(db(), "Ana"), await createUser(db(), null), await createUser(db())];
-      await own(owner.id);
       const late = await voiceOvers.submit({ userId: a.id, ...genesis(3, 2), audio: wav(2000) });
       const early = await voiceOvers.submit({ userId: b.id, ...genesis(5, 1), audio: wav(4000) });
       await voiceOvers.submit({ userId: c.id, version: "en-asv", book: "exodus", chapter: 1, verse: 1, audio: wav(2000) });
 
-      const manifest = await voices.manifest(owner.id, "genesis", "en-asv");
+      const manifest = await voices.manifest("genesis", "en-asv");
 
       expect(manifest).to.include({ format: "biblenprayer.voices.v1", pending: 0 });
       expect(manifest.book).to.deep.equal({ id: "genesis", name: "Genesis", chapters: 50 });
@@ -293,8 +284,6 @@ describeDb("Offline voices", ({ db }) => {
     it("leaves out flagged, under-review and removed recordings, and counts ones still without a copy", async () => {
       const { voiceOvers, voices } = setup();
       const failing = setup({ transcode: failingTranscoder });
-      const owner = await createUser(db());
-      await own(owner.id);
       const users = await Promise.all([1, 2, 3, 4, 5].map(() => createUser(db())));
       const [active, flagged, review, removed] = await Promise.all(
         users.slice(0, 4).map((u, i) => voiceOvers.submit({ userId: u.id, ...genesis(i + 1), audio: wav(2000) })),
@@ -304,7 +293,7 @@ describeDb("Offline voices", ({ db }) => {
       await db().voiceOver.update({ where: { id: review.id }, data: { status: "under_review" } });
       await db().voiceOver.update({ where: { id: removed.id }, data: { status: "removed", live: null } });
 
-      const manifest = await voices.manifest(owner.id, "genesis", "en-asv");
+      const manifest = await voices.manifest("genesis", "en-asv");
 
       expect(manifest.items.map(i => i.id)).to.deep.equal([active.id]);
       expect(manifest.pending).to.equal(1);
@@ -312,58 +301,36 @@ describeDb("Offline voices", ({ db }) => {
 
     it("changes its revision when a recording joins or leaves, and not otherwise", async () => {
       const { voiceOvers, voices } = setup();
-      const owner = await createUser(db());
-      await own(owner.id);
       const first = await voiceOvers.submit({ userId: (await createUser(db())).id, ...genesis(1), audio: wav(2000) });
-      const one = (await voices.manifest(owner.id, "genesis", "en-asv")).revision;
-      expect((await voices.manifest(owner.id, "genesis", "en-asv")).revision).to.equal(one);
+      const one = (await voices.manifest("genesis", "en-asv")).revision;
+      expect((await voices.manifest("genesis", "en-asv")).revision).to.equal(one);
 
       await voiceOvers.submit({ userId: (await createUser(db())).id, ...genesis(2), audio: wav(2000) });
-      const two = (await voices.manifest(owner.id, "genesis", "en-asv")).revision;
+      const two = (await voices.manifest("genesis", "en-asv")).revision;
       expect(two).to.not.equal(one);
 
       await db().voiceOver.update({ where: { id: first.id }, data: { status: "removed", live: null } });
-      expect((await voices.manifest(owner.id, "genesis", "en-asv")).revision).to.not.equal(two);
-    });
-
-    it("needs an active entitlement, like the text download", async () => {
-      const { voices } = setup();
-      const stranger = await createUser(db());
-      const refunded = await createUser(db());
-      const entitlement = await own(refunded.id);
-      await db().bookEntitlement.update({ where: { id: entitlement.id }, data: { status: "revoked", revokedAt: new Date() } });
-      const otherBook = await createUser(db());
-      await own(otherBook.id, "exodus");
-
-      for (const user of [stranger, refunded, otherBook]) {
-        const error = await rejection(voices.manifest(user.id, "genesis", "en-asv"));
-        expect(error).to.include({ status: 403, code: "not_owned" });
-      }
+      expect((await voices.manifest("genesis", "en-asv")).revision).to.not.equal(two);
     });
 
     it("refuses a translation whose rights switch is off", async () => {
       const { voices } = setup({ rightsOn: () => false });
-      const owner = await createUser(db());
-      await own(owner.id);
-      const error = await rejection(voices.manifest(owner.id, "genesis", "en-asv"));
+      const error = await rejection(voices.manifest("genesis", "en-asv"));
       expect(error).to.include({ status: 409, code: "offline_voices_unavailable" });
     });
 
     it("keeps every real translation switched off", async () => {
       const voices = createOfflineVoiceService({ db });
-      const owner = await createUser(db());
-      await own(owner.id);
       for (const translation of translations) {
-        const error = await rejection(voices.manifest(owner.id, "genesis", translation.id));
+        const error = await rejection(voices.manifest("genesis", translation.id));
         expect(error.code, translation.id).to.equal("offline_voices_unavailable");
       }
     });
 
     it("answers not found for an unknown book or translation", async () => {
       const { voices } = setup();
-      const owner = await createUser(db());
       for (const [book, version] of [["nobook", "en-asv"], ["genesis", "xx-none"]]) {
-        expect(await rejection(voices.manifest(owner.id, book, version))).to.include({ status: 404, code: "not_found" });
+        expect(await rejection(voices.manifest(book, version))).to.include({ status: 404, code: "not_found" });
       }
     });
 
@@ -419,7 +386,7 @@ describe("Offline voice routes", () => {
     expect(res.body.message).to.deep.equal(manifest);
     expect(res.headers.etag).to.equal('"abc123"');
     expect(res.headers["cache-control"]).to.equal("private, no-cache");
-    expect(asked).to.deep.equal([[ALICE, "genesis", "en-asv"]]);
+    expect(asked).to.deep.equal([["genesis", "en-asv"]]);
     expect(logged).to.deep.equal([{ userId: ALICE, version: "en-asv", bookId: "genesis", items: 1 }]);
   });
 
@@ -434,11 +401,11 @@ describe("Offline voice routes", () => {
     const asked: unknown[][] = [];
     const voices = { manifest: async (...args: unknown[]) => (asked.push(args), manifest as never), logFetch: async () => undefined };
     await request(app({ voices })).get("/api/v1/store/books/genesis/voices").set("Authorization", token).expect(200);
-    expect(asked[0][2]).to.equal("en-asv");
+    expect(asked[0][1]).to.equal("en-asv");
   });
 
-  it("passes on not owned and switched-off translations with their codes", async () => {
-    for (const error of [StoreErrors.notOwned(), StoreErrors.offlineVoicesUnavailable()]) {
+  it("passes on unknown books and switched-off translations with their codes", async () => {
+    for (const error of [StoreErrors.bookNotFound(), StoreErrors.offlineVoicesUnavailable()]) {
       const voices = { manifest: async () => Promise.reject(error), logFetch: async () => undefined };
       const res = await request(app({ voices })).get("/api/v1/store/books/genesis/voices").set("Authorization", token).expect(error.status);
       expect(res.body).to.deep.equal({ message: error.message, code: error.code });

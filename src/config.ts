@@ -36,11 +36,6 @@ export const VOICE_OVER_MAX_SECONDS = positiveInt(process.env.VOICE_OVER_MAX_SEC
 /** Reports from different listeners that send a voice-over to the admin queue ("more than five"). */
 export const VOICE_OVER_FLAG_THRESHOLD = positiveInt(process.env.VOICE_OVER_FLAG_THRESHOLD, 6);
 
-// Book purchases
-/** "sandbox" (development only) or unset. Real providers (App Store / Google Play) plug in here. */
-export const PAYMENT_PROVIDER = process.env.PAYMENT_PROVIDER || "";
-export const PAYMENT_WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || "";
-
 // Cross-origin requests
 /**
  * Browser origins allowed to call this API, comma-separated and with no trailing slash
