@@ -246,7 +246,12 @@ export async function awsCallerArn(
 ): Promise<string> {
   const signed = await signCallerIdentityRequest(config, await awsCredentials());
   const response = await post(signed.url, "", signed.headers);
-  const arn = /<Arn>([^<]+)<\/Arn>/.exec(String(response.data ?? ""))?.[1];
+  // STS answers in JSON when the client asks for JSON (axios does by default), XML otherwise.
+  const json = (response.data as {
+    GetCallerIdentityResponse?: { GetCallerIdentityResult?: { Arn?: string } };
+  })?.GetCallerIdentityResponse?.GetCallerIdentityResult?.Arn;
+  const arn =
+    json ?? /<Arn>([^<]+)<\/Arn>/.exec(typeof response.data === "string" ? response.data : "")?.[1];
   if (response.status !== 200 || !arn) throw new Error(`AWS STS answered HTTP ${response.status}`);
   return arn;
 }
