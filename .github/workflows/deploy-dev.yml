@@ -158,13 +158,14 @@ jobs:
 
           # The service account JSON spans several lines and the env file holds one per key, so
           # it is written compacted and base64-encoded; the API accepts either form. A secret that
-          # is not valid JSON stops the deploy here rather than turning push off in silence.
+          # is not a service account JSON (such as a placeholder) is left out with a warning on
+          # the run, so the deploy goes on and the API starts with push turned off.
           if [ -n "${FIREBASE_SERVICE_ACCOUNT:-}" ]; then
-            encoded="$(printf '%s' "$FIREBASE_SERVICE_ACCOUNT" | jq -ce 'select(.private_key and .client_email and .project_id)' | base64 -w0)" || {
-              echo "::error::FIREBASE_SERVICE_ACCOUNT is not a Firebase service account JSON."
-              exit 1
-            }
-            printf 'FIREBASE_SERVICE_ACCOUNT=%s\n' "$encoded" >> env.tmp
+            if account="$(printf '%s' "$FIREBASE_SERVICE_ACCOUNT" | jq -ce 'select(.private_key and .client_email and .project_id)' 2>/dev/null)" && [ -n "$account" ]; then
+              printf 'FIREBASE_SERVICE_ACCOUNT=%s\n' "$(printf '%s' "$account" | base64 -w0)" >> env.tmp
+            else
+              echo "::warning::FIREBASE_SERVICE_ACCOUNT is not a Firebase service account JSON, so push notifications stay off on this deploy."
+            fi
           fi
 
           for k in ACCESS_TOKEN_SECRET REFRESH_TOKEN_SECRET SECRET_KEY \

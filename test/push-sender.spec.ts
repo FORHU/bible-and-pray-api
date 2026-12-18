@@ -76,6 +76,10 @@ describe("Push sender", () => {
       expect(pushSenderFromEnv({}).sender.enabled).to.equal(false);
       expect(pushSenderFromEnv({}).problem).to.equal("FIREBASE_SERVICE_ACCOUNT is not set");
       expect(pushSenderFromEnv({ FIREBASE_SERVICE_ACCOUNT: "{}" }).sender.enabled).to.equal(false);
+      // A placeholder secret, set before the real key exists, leaves push off without throwing.
+      const placeholder = pushSenderFromEnv({ FIREBASE_SERVICE_ACCOUNT: "placeholder-replace-me" });
+      expect(placeholder.sender.enabled).to.equal(false);
+      expect(placeholder.problem).to.contain("FIREBASE_SERVICE_ACCOUNT");
       expect(pushSenderFromEnv({ FIREBASE_SERVICE_ACCOUNT: JSON.stringify(accountJson) })).to.deep.include({ problem: null });
     });
   });
