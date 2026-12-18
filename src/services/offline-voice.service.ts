@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { PrismaClient } from "@prisma/client";
 import { findTranslation, offlineVoicesEnabled as defaultOfflineVoicesEnabled } from "../models/bible.model";
 import { RECORDING_AGREEMENT } from "../models/recording-agreement";
+import { offlineVoicesWithoutAgreement } from "../models/translations/offline-voices-rights";
 import { StoreErrors } from "../models/store.model";
 import { audioUrl, contributorName } from "../models/voice-over.model";
 import { voiceOverRepository } from "../repositories/voice-over.repository";
@@ -14,6 +15,8 @@ type Deps = {
   offlineVoicesEnabled?: (version: string) => boolean;
   /** The recording agreement readers must have accepted for their recordings to go offline. */
   agreementVersion?: string;
+  /** False leaves the agreement out (testing only, see offlineVoicesWithoutAgreement). */
+  requireAgreement?: boolean;
 };
 
 export type VoiceManifestItem = {
@@ -38,6 +41,7 @@ export function createOfflineVoiceService({
   db,
   offlineVoicesEnabled = defaultOfflineVoicesEnabled,
   agreementVersion = RECORDING_AGREEMENT.version,
+  requireAgreement = !offlineVoicesWithoutAgreement(process.env),
 }: Deps) {
   return {
     /**
@@ -50,7 +54,7 @@ export function createOfflineVoiceService({
       if (!translation || !book) throw StoreErrors.bookNotFound();
       if (!offlineVoicesEnabled(version)) throw StoreErrors.offlineVoicesUnavailable();
 
-      const rows = await voiceOverRepository(db()).offlineBook({ version, bookId }, [...OFFLINE_STATUSES], agreementVersion);
+      const rows = await voiceOverRepository(db()).offlineBook({ version, bookId }, [...OFFLINE_STATUSES], requireAgreement ? agreementVersion : null);
       const items: VoiceManifestItem[] = [];
       let pending = 0;
       for (const row of rows) {

@@ -25,6 +25,7 @@ import {
   VoiceOverView,
 } from "../models/voice-over.model";
 import { RECORDING_AGREEMENT, RecordingAgreementView } from "../models/recording-agreement";
+import { offlineVoicesWithoutAgreement } from "../models/translations/offline-voices-rights";
 import { voiceOverRepository, VoiceOverRow } from "../repositories/voice-over.repository";
 import { InvalidAudioError, inspectAudio } from "../utils/audio.util";
 import logger from "../utils/logger";
@@ -72,6 +73,8 @@ type Deps = {
   offlineVoicesEnabled?: (version: string) => boolean;
   /** The recording agreement readers accept before recording. Defaults to the current one. */
   agreement?: Pick<typeof RECORDING_AGREEMENT, "version" | "draft" | "title" | "body">;
+  /** False lets offline copies through without the reader's agreement (testing only, see offlineVoicesWithoutAgreement). */
+  requireAgreement?: boolean;
 };
 
 /** Many listeners may report at once; each report waits for the row lock on its voice-over. */
@@ -92,6 +95,7 @@ export function createVoiceOverService({
   transcode = null,
   offlineVoicesEnabled = defaultOfflineVoicesEnabled,
   agreement = RECORDING_AGREEMENT,
+  requireAgreement = !offlineVoicesWithoutAgreement(process.env),
 }: Deps) {
   const limits: VoiceOverLimits = {
     maxBytes: VOICE_OVER_MAX_BYTES,
@@ -332,7 +336,7 @@ export function createVoiceOverService({
       if (variant === "original") return { ...storage.locate(row.audioKey), size: row.sizeBytes, mimeType: row.mimeType };
       const included = (OFFLINE_STATUSES as readonly string[]).includes(row.status) && offlineVoicesEnabled(row.version);
       if (!included || !row.offlineKey || !row.offlineMimeType || row.offlineSizeBytes == null) return null;
-      if (!(await hasAgreed(row.userId))) return null;
+      if (requireAgreement && !(await hasAgreed(row.userId))) return null;
       return { ...offlineStorage.locate(row.offlineKey), size: row.offlineSizeBytes, mimeType: row.offlineMimeType };
     },
 
