@@ -85,12 +85,13 @@ describe("Offline voices rights switch", () => {
   });
 
   it("honours the test setting on the dev server, whose deploy marks it, even with NODE_ENV=production", () => {
-    const devServer = { NODE_ENV: "production", FORHU_DEV_SERVER: "true", OFFLINE_VOICES_TEST_TRANSLATIONS: "en-asv" };
-    expect(offlineVoicesEnabled("en-asv", devServer)).to.equal(true);
-    expect(offlineVoicesEnabled("es-bes", devServer)).to.equal(false);
+    // Korean is the translation whose rights switch is still off, so only the test setting turns it on.
+    const devServer = { NODE_ENV: "production", FORHU_DEV_SERVER: "true", OFFLINE_VOICES_TEST_TRANSLATIONS: "kor-korean" };
+    expect(offlineVoicesEnabled("kor-korean", devServer)).to.equal(true);
+    expect(offlineVoicesEnabled("kor-korean", { ...devServer, OFFLINE_VOICES_TEST_TRANSLATIONS: "en-asv" })).to.equal(false);
 
     for (const FORHU_DEV_SERVER of [undefined, "", "false", "1", "yes"]) {
-      expect(offlineVoicesEnabled("en-asv", { ...devServer, FORHU_DEV_SERVER }), String(FORHU_DEV_SERVER)).to.equal(false);
+      expect(offlineVoicesEnabled("kor-korean", { ...devServer, FORHU_DEV_SERVER }), String(FORHU_DEV_SERVER)).to.equal(false);
     }
   });
 
@@ -98,7 +99,7 @@ describe("Offline voices rights switch", () => {
     const all = { NODE_ENV: "production", FORHU_DEV_SERVER: "true", OFFLINE_VOICES_TEST_TRANSLATIONS: "*" };
     for (const id of Object.keys(offlineVoicesRights)) expect(offlineVoicesEnabled(id, all), id).to.equal(true);
     expect(offlineVoicesEnabled("xx-unknown", all)).to.equal(false);
-    expect(offlineVoicesEnabled("en-asv", { ...all, FORHU_DEV_SERVER: undefined })).to.equal(false);
+    expect(offlineVoicesEnabled("kor-korean", { ...all, FORHU_DEV_SERVER: undefined })).to.equal(false);
   });
 
   it("warns at startup while the test setting is on, and when production ignores it", () => {
