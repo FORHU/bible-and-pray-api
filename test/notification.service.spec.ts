@@ -368,6 +368,23 @@ describeDb("Notification service", ({ db }) => {
       expect(push.sent.map((s) => s.message.title)).to.deep.equal(["Ana prayed for your request"]);
     });
 
+    it("keeps prayers waiting while Firebase sign-in fails, and sends them once it works", async () => {
+      const owner = await createUser(db(), "Owner");
+      await phone(owner.id, "owner-phone");
+      const request = await wallRequest(owner.id);
+      const live = push;
+      push = { sender: { enabled: true, ready: async () => false, send: async () => "failed" }, sent: [] };
+
+      await pray(request.id, request.roundId!, "Ana");
+      await service().runDue();
+      expect(await db().notificationOutbox.count({ where: { status: "pending" } })).to.equal(1);
+
+      push = live;
+      minutes(10);
+      await service().runDue();
+      expect(push.sent.map((s) => s.message.title)).to.deep.equal(["Ana prayed for your request"]);
+    });
+
     it("does not notify someone about their own prayer", async () => {
       const owner = await createUser(db(), "Owner");
       expect(await db().notificationOutbox.count()).to.equal(0);

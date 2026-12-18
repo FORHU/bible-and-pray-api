@@ -359,9 +359,12 @@ export function createNotificationService({
 
     /** Everything due now. Called every minute by src/server.ts. */
     async runDue() {
-      // With push off, leave everything as it is: prayers stay pending and reminders stay
-      // scheduled, so turning push on later sends what is still fresh.
-      if (!sender().enabled) return { morning: 0, evening: 0, prayers: 0 };
+      // With push off, or on but unable to sign in to Firebase yet, leave everything as it is:
+      // prayers stay pending and reminders stay scheduled, so once push works it sends what is
+      // still fresh.
+      const push = sender();
+      if (!push.enabled || (push.ready && !(await push.ready())))
+        return { morning: 0, evening: 0, prayers: 0 };
       const at = now();
       const morning = await sendReminders("morning", at);
       const evening = await sendReminders("evening", at);
@@ -390,7 +393,7 @@ export type NotificationService = ReturnType<typeof createNotificationService>;
 
 let configuredSender: PushSender = disabledPushSender;
 
-/** Set once at startup from FIREBASE_SERVICE_ACCOUNT (see src/server.ts). */
+/** Set once at startup from the Firebase settings (see src/server.ts and push-sender.service.ts). */
 export const usePushSender = (sender: PushSender) => {
   configuredSender = sender;
 };

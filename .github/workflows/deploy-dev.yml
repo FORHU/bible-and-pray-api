@@ -19,8 +19,16 @@ name: Deploy Dev
 #      /opt/forhu-dev/credentials/bible-and-pray.env, and is merged in at deploy time.
 #      Setting it here would override the shared value and point the app at the wrong
 #      database — which in production reads as data loss, not as a config error.
-#   4. Optional `dev` environment secret FIREBASE_SERVICE_ACCOUNT: the service account JSON
-#      of the dev Firebase project, pasted whole. Without it push notifications are off.
+#   4. Push notifications sign in to Firebase WITHOUT a key by default: the API trades this
+#      host's AWS identity for a Google token (Workload Identity Federation), because the
+#      Google Cloud organisation forbids service account keys. The three settings below
+#      (FIREBASE_PROJECT_ID, FIREBASE_WORKLOAD_IDENTITY_PROVIDER, FIREBASE_SERVICE_ACCOUNT_EMAIL)
+#      default to the dev Firebase project and can be overridden by `dev` environment variables.
+#      Google Cloud needs a one-time setup (pool, AWS provider, grant); until then the API logs
+#      why sign-in failed and keeps prayers waiting. The "Verify the app answers" step prints
+#      the sign-in line, including the AWS identity to grant.
+#      A `dev` environment secret FIREBASE_SERVICE_ACCOUNT (service account JSON) still works
+#      and wins when it is a real key.
 #   5. HOST_PORT is allocated per project and must not change; see
 #      /etc/caddy/sites/00-PORTS.md on the box. APP_PORT must match PORT in src/config.ts.
 
@@ -122,8 +130,12 @@ jobs:
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
           PAYMENT_WEBHOOK_SECRET: ${{ secrets.PAYMENT_WEBHOOK_SECRET }}
           # Firebase service account JSON for push notifications (the dev Firebase project).
-          # Optional: unset, the API starts with push turned off.
+          # Optional, and not needed: without a real key the API signs in without one (below).
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          # Firebase sign-in without a key (see the header). None of these is secret.
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'bible-and-pray' }}
+          FIREBASE_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.FIREBASE_WORKLOAD_IDENTITY_PROVIDER || 'projects/113828800017/locations/global/workloadIdentityPools/forhu-dev-aws/providers/aws' }}
+          FIREBASE_SERVICE_ACCOUNT_EMAIL: ${{ vars.FIREBASE_SERVICE_ACCOUNT_EMAIL || 'firebase-adminsdk-fbsvc@bible-and-pray.iam.gserviceaccount.com' }}
           ACCESS_TOKEN_EXPIRY: ${{ vars.ACCESS_TOKEN_EXPIRY }}
           REFRESH_TOKEN_EXPIRY: ${{ vars.REFRESH_TOKEN_EXPIRY }}
           # Comma-separated browser origins. Unset leaves the API open to uncredentialed
@@ -162,13 +174,13 @@ jobs:
 
           # The service account JSON spans several lines and the env file holds one per key, so
           # it is written compacted and base64-encoded; the API accepts either form. A secret that
-          # is not a service account JSON (such as a placeholder) is left out with a warning on
-          # the run, so the deploy goes on and the API starts with push turned off.
+          # is not a service account JSON (such as a placeholder) is left out with a notice on
+          # the run, and the API signs in without a key instead.
           if [ -n "${FIREBASE_SERVICE_ACCOUNT:-}" ]; then
             if account="$(printf '%s' "$FIREBASE_SERVICE_ACCOUNT" | jq -ce 'select(.private_key and .client_email and .project_id)' 2>/dev/null)" && [ -n "$account" ]; then
               printf 'FIREBASE_SERVICE_ACCOUNT=%s\n' "$(printf '%s' "$account" | base64 -w0)" >> env.tmp
             else
-              echo "::warning::FIREBASE_SERVICE_ACCOUNT is not a Firebase service account JSON, so push notifications stay off on this deploy."
+              echo "::notice::FIREBASE_SERVICE_ACCOUNT is not a Firebase service account JSON, so it is left out and push notifications sign in without a key."
             fi
           fi
 
@@ -177,7 +189,9 @@ jobs:
                    ACCESS_TOKEN_EXPIRY REFRESH_TOKEN_EXPIRY CORS_ORIGINS \
                    VOICE_OVER_MAX_BYTES VOICE_OVER_MAX_SECONDS \
                    VOICE_OVER_FLAG_THRESHOLD OFFLINE_VOICES_TEST_TRANSLATIONS \
-                   OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT TZ; do
+                   OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT TZ \
+                   FIREBASE_PROJECT_ID FIREBASE_WORKLOAD_IDENTITY_PROVIDER \
+                   FIREBASE_SERVICE_ACCOUNT_EMAIL; do
             v="${!k:-}"
             if [ -n "$v" ]; then printf '%s=%s\n' "$k" "$v" >> env.tmp; fi
           done
@@ -266,7 +280,9 @@ jobs:
       # The container can report "running" while the process is crash-looping inside it, so
       # the deploy is not finished until the app answers. The health route is GET /api/v1:
       # it is declared as /v1 in src/routes/index.ts, but app.ts mounts the whole router
-      # under /api, so /v1 on its own is a 404 from a perfectly healthy app.
+      # under /api, so /v1 on its own is a 404 from a perfectly healthy app. Once it answers, the
+      # app's push notification sign-in lines are printed too (whether Firebase sign-in works,
+      # and without a key, the AWS identity that Google Cloud has to trust).
       - name: Verify the app answers
         run: |
           set -euo pipefail
@@ -276,7 +292,7 @@ jobs:
             --document-name AWS-RunShellScript \
             --comment "health ${{ env.CONTAINER }}" \
             --timeout-seconds 300 \
-            --parameters '{"commands":["for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w %{http_code} http://127.0.0.1:${{ env.HOST_PORT }}/api/v1 || true); [ \"$code\" = 200 ] && { echo healthy; exit 0; }; sleep 3; done; echo \"last code: $code\"; docker logs --tail 50 ${{ env.CONTAINER }}; exit 1"]}' \
+            --parameters '{"commands":["for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w %{http_code} http://127.0.0.1:${{ env.HOST_PORT }}/api/v1 || true); [ \"$code\" = 200 ] && { echo healthy; sleep 8; docker logs ${{ env.CONTAINER }} 2>&1 | grep -E \"Firebase sign-in|Push notifications are\" | tail -n 3; exit 0; }; sleep 3; done; echo \"last code: $code\"; docker logs --tail 50 ${{ env.CONTAINER }}; exit 1"]}' \
             --query Command.CommandId --output text)
 
           STATUS=Pending
