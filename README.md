@@ -327,6 +327,9 @@ repairs were approved one text at a time and live in `sources.ts`: Arabic's sing
 | `GET` | `/v1/bible/:version/books/:book/chapters/:n/voice-overs` | optional | A chapter's voice-overs |
 | `POST` | `/v1/bible/:version/books/:book/chapters/:n/verses/:v/voice-over` | user | Upload a recording (body: `audio/wav` or `audio/mp4`) |
 | `GET` | `/v1/voice-overs/mine` | user | Your voice-overs, used of 66 |
+| `GET` | `/v1/voice-overs/agreement` | user | The recording agreement, and whether you accepted it |
+| `POST` | `/v1/voice-overs/agreement` | user | `{ version }`: accept it |
+| `DELETE` | `/v1/voice-overs/agreement` | user | Withdraw it |
 | `GET` | `/v1/voice-overs/:id/audio` | — | Stream a recording (Range supported) |
 | `POST` | `/v1/voice-overs/:id/reports` | user | `{ reason, description? }` |
 | `GET` | `/v1/admin/voice-overs?scope=review\|reported` | moderator | Moderation queue with reason tallies |
@@ -355,7 +358,12 @@ Errors that break a rule answer `{ message, code }`; `message` is written for th
 - *Uploads*: format (PCM WAV or MP4 audio), duration and size are read from the file itself
   (`src/utils/audio.util.ts`); storage keys are generated server-side.
 - *Offline downloads*: free for every signed-in reader, with no purchase. Voices download only for
-  translations whose rights switch is on. The old `book_prices`, `book_purchases`,
+  translations whose rights switch is on (`src/models/translations/offline-voices-rights.ts`: every
+  translation but Korean), and only recordings whose reader accepted the current recording agreement
+  (`src/models/recording-agreement.ts`, table `recording_agreements`). The agreement's wording is a
+  placeholder until legal review; give reviewed wording a new `version`, and readers are asked again.
+  Recordings from readers who have not agreed keep streaming. Each manifest carries the translation's
+  credit line (`translation.attribution`), which the app shows with the downloaded files. The old `book_prices`, `book_purchases`,
   `book_entitlements` and `payment_events` tables are no longer used by the code but keep their rows.
 
 **Staff roles.** Give an existing account a role with:

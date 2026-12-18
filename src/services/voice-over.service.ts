@@ -24,6 +24,7 @@ import {
   VoiceOverErrors,
   VoiceOverView,
 } from "../models/voice-over.model";
+import { RECORDING_AGREEMENT, RecordingAgreementView } from "../models/recording-agreement";
 import { voiceOverRepository, VoiceOverRow } from "../repositories/voice-over.repository";
 import { InvalidAudioError, inspectAudio } from "../utils/audio.util";
 import logger from "../utils/logger";
@@ -69,6 +70,8 @@ type Deps = {
   transcode?: Transcoder | null;
   /** The per-translation rights switch. */
   offlineVoicesEnabled?: (version: string) => boolean;
+  /** The recording agreement readers accept before recording. Defaults to the current one. */
+  agreement?: Pick<typeof RECORDING_AGREEMENT, "version" | "draft" | "title" | "body">;
 };
 
 /** Many listeners may report at once; each report waits for the row lock on its voice-over. */
@@ -88,6 +91,7 @@ export function createVoiceOverService({
   offlineStorage = storage,
   transcode = null,
   offlineVoicesEnabled = defaultOfflineVoicesEnabled,
+  agreement = RECORDING_AGREEMENT,
 }: Deps) {
   const limits: VoiceOverLimits = {
     maxBytes: VOICE_OVER_MAX_BYTES,
@@ -177,6 +181,25 @@ export function createVoiceOverService({
     }
   }
 
+  /** Whether [userId] has accepted the current recording agreement and not withdrawn it. */
+  async function hasAgreed(userId: string) {
+    const row = await repo().agreement(userId, agreement.version);
+    return !!row && !row.withdrawnAt;
+  }
+
+  async function agreementView(userId: string): Promise<RecordingAgreementView> {
+    const row = await repo().agreement(userId, agreement.version);
+    const accepted = !!row && !row.withdrawnAt;
+    return {
+      version: agreement.version,
+      draft: agreement.draft,
+      title: agreement.title,
+      body: agreement.body,
+      accepted,
+      acceptedAt: accepted ? row.acceptedAt.toISOString() : null,
+    };
+  }
+
   async function submit(input: VerseUpload & { audio: Buffer }, id?: string) {
     const { userId, version, book, chapter, verse, audio } = input;
     if (!findTranslationBook(version, book)) throw VoiceOverErrors.verseNotFound();
@@ -208,6 +231,26 @@ export function createVoiceOverService({
 
   return {
     submit,
+
+    /** The current recording agreement, and whether [userId] has accepted it. */
+    agreement: agreementView,
+
+    /**
+     * Records that [userId] accepted agreement [version]. Refuses any version but the current one,
+     * so an app that showed older wording cannot record it as agreement to the new.
+     */
+    async acceptAgreement(userId: string, version: string) {
+      if (version !== agreement.version) throw VoiceOverErrors.agreementOutdated();
+      await repo().acceptAgreement(userId, agreement.version);
+      return agreementView(userId);
+    },
+
+    /** Withdraws [userId]'s acceptance: their recordings leave offline downloads, and keep streaming. */
+    async withdrawAgreement(userId: string) {
+      await repo().withdrawAgreement(userId, agreement.version);
+      return agreementView(userId);
+    },
+
     async prepare(ref: VerseUpload) {
       if (!supportsPresignedUpload<VerseUpload>(storage)) return { method: "api" };
       await checkAvailable(ref);
@@ -280,7 +323,8 @@ export function createVoiceOverService({
     /**
      * The file to stream, or null when there is no such voice-over or it was removed. The offline
      * variant is the compressed copy, and only for recordings that go into offline packs: its
-     * translation's rights switch is on, it is active or approved, and its copy has been made.
+     * translation's rights switch is on, it is active or approved, its reader accepted the current
+     * recording agreement, and its copy has been made.
      */
     async audio(id: string, variant: "original" | "offline" = "original") {
       const row = await repo().find(id);
@@ -288,6 +332,7 @@ export function createVoiceOverService({
       if (variant === "original") return { ...storage.locate(row.audioKey), size: row.sizeBytes, mimeType: row.mimeType };
       const included = (OFFLINE_STATUSES as readonly string[]).includes(row.status) && offlineVoicesEnabled(row.version);
       if (!included || !row.offlineKey || !row.offlineMimeType || row.offlineSizeBytes == null) return null;
+      if (!(await hasAgreed(row.userId))) return null;
       return { ...offlineStorage.locate(row.offlineKey), size: row.offlineSizeBytes, mimeType: row.offlineMimeType };
     },
 
