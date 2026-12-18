@@ -167,6 +167,16 @@ describe("Firebase sign-in without a key", () => {
         "arn:aws:sts::617163942417:assumed-role/dev-host/i-0f95",
       );
     });
+
+    it("reads the AWS identity from a JSON answer too, which STS gives when asked for JSON", async () => {
+      const post = async () => ({
+        status: 200,
+        data: { GetCallerIdentityResponse: { GetCallerIdentityResult: { Arn: "arn:aws:sts::617163942417:assumed-role/dev-host/i-0f95" } } },
+      });
+      expect(await awsCallerArn({ audience, region: "ap-southeast-1" }, { post, awsCredentials })).to.equal(
+        "arn:aws:sts::617163942417:assumed-role/dev-host/i-0f95",
+      );
+    });
   });
 
   describe("sending", () => {
