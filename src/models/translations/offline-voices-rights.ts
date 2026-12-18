@@ -41,12 +41,23 @@ export const offlineVoicesRights: Record<string, OfflineVoicesRights> = {
 };
 
 /**
+ * True on FORHU's shared dev server only. Its deploy (.github/workflows/deploy-dev.yml) writes
+ * `FORHU_DEV_SERVER=true`; no other deploy may set it. The dev server runs with
+ * `NODE_ENV=production`, so this is how the test setting below knows it is there.
+ */
+export const isDevServer = (env: NodeJS.ProcessEnv): boolean => (env.FORHU_DEV_SERVER ?? "").trim().toLowerCase() === "true";
+
+const isProduction = (env: NodeJS.ProcessEnv) => (env.NODE_ENV ?? "").trim().toLowerCase() === "production";
+
+/**
  * For testing only: translations listed in `OFFLINE_VOICES_TEST_TRANSLATIONS` (comma-separated ids,
- * for example `en-asv`) offer offline voices as if their switch were on. Ignored whenever
- * `NODE_ENV=production`, so it can never stand in for the rights check on a live server.
+ * for example `en-asv`, or `*` for every translation) offer offline voices as if their switch were
+ * on. Honoured in development and on the dev server (`FORHU_DEV_SERVER=true`); ignored on any
+ * other server with `NODE_ENV=production`, so it can never stand in for the rights check for real
+ * users.
  */
 export const offlineVoicesTestTranslations = (env: NodeJS.ProcessEnv): string[] =>
-  (env.NODE_ENV ?? "").trim().toLowerCase() === "production"
+  isProduction(env) && !isDevServer(env)
     ? []
     : (env.OFFLINE_VOICES_TEST_TRANSLATIONS || "")
         .split(",")
@@ -54,8 +65,13 @@ export const offlineVoicesTestTranslations = (env: NodeJS.ProcessEnv): string[] 
         .filter(Boolean);
 
 /**
- * True for a translation whose offline voices rights were signed off, or, outside production, one
- * listed in `OFFLINE_VOICES_TEST_TRANSLATIONS`. Unknown ids are off.
+ * True for a translation whose offline voices rights were signed off, or, in development and on
+ * the dev server, one listed in `OFFLINE_VOICES_TEST_TRANSLATIONS` (or all of them, with `*`).
+ * Unknown ids are off.
  */
-export const offlineVoicesEnabled = (version: string, env: NodeJS.ProcessEnv = process.env) =>
-  offlineVoicesRights[version]?.enabled === true || offlineVoicesTestTranslations(env).includes(version);
+export const offlineVoicesEnabled = (version: string, env: NodeJS.ProcessEnv = process.env) => {
+  if (offlineVoicesRights[version]?.enabled === true) return true;
+  if (!(version in offlineVoicesRights)) return false;
+  const testing = offlineVoicesTestTranslations(env);
+  return testing.includes("*") || testing.includes(version);
+};

@@ -68,12 +68,32 @@ describe("Offline voices rights switch", () => {
     }
   });
 
+  it("honours the test setting on the dev server, whose deploy marks it, even with NODE_ENV=production", () => {
+    const devServer = { NODE_ENV: "production", FORHU_DEV_SERVER: "true", OFFLINE_VOICES_TEST_TRANSLATIONS: "en-asv" };
+    expect(offlineVoicesEnabled("en-asv", devServer)).to.equal(true);
+    expect(offlineVoicesEnabled("es-bes", devServer)).to.equal(false);
+
+    for (const FORHU_DEV_SERVER of [undefined, "", "false", "1", "yes"]) {
+      expect(offlineVoicesEnabled("en-asv", { ...devServer, FORHU_DEV_SERVER }), String(FORHU_DEV_SERVER)).to.equal(false);
+    }
+  });
+
+  it("turns every known translation on with *, but never an unknown one", () => {
+    const all = { NODE_ENV: "production", FORHU_DEV_SERVER: "true", OFFLINE_VOICES_TEST_TRANSLATIONS: "*" };
+    for (const id of Object.keys(offlineVoicesRights)) expect(offlineVoicesEnabled(id, all), id).to.equal(true);
+    expect(offlineVoicesEnabled("xx-unknown", all)).to.equal(false);
+    expect(offlineVoicesEnabled("en-asv", { ...all, FORHU_DEV_SERVER: undefined })).to.equal(false);
+  });
+
   it("warns at startup while the test setting is on, and when production ignores it", () => {
     const on = validateEnvironment({ NODE_ENV: "development", OFFLINE_VOICES_TEST_TRANSLATIONS: "en-asv" }).warnings;
     expect(on.some(w => w.includes("Offline voices are on for testing in en-asv"))).to.equal(true);
 
     const ignored = validateEnvironment({ NODE_ENV: "production", OFFLINE_VOICES_TEST_TRANSLATIONS: "en-asv" }).warnings;
     expect(ignored.some(w => w.includes("ignored in production"))).to.equal(true);
+
+    const devServer = validateEnvironment({ NODE_ENV: "production", FORHU_DEV_SERVER: "true", OFFLINE_VOICES_TEST_TRANSLATIONS: "*" }).warnings;
+    expect(devServer.some(w => w.includes("every translation") && w.includes("On the dev server only"))).to.equal(true);
   });
 
   it("treats an unknown translation as off", () => {

@@ -128,6 +128,11 @@ jobs:
           VOICE_OVER_MAX_BYTES: ${{ vars.VOICE_OVER_MAX_BYTES }}
           VOICE_OVER_MAX_SECONDS: ${{ vars.VOICE_OVER_MAX_SECONDS }}
           VOICE_OVER_FLAG_THRESHOLD: ${{ vars.VOICE_OVER_FLAG_THRESHOLD }}
+          # Offline voices for the team's testing, whatever each translation's rights switch says:
+          # every translation unless the dev environment's variable lists some ids instead. Only
+          # honoured because FORHU_DEV_SERVER=true is written below; a production deploy must
+          # never write that, and without it the API ignores this setting.
+          OFFLINE_VOICES_TEST_TRANSLATIONS: ${{ vars.OFFLINE_VOICES_TEST_TRANSLATIONS || '*' }}
           TZ: ${{ vars.TZ }}
         run: |
           set -euo pipefail
@@ -138,6 +143,9 @@ jobs:
           # container mounts a host directory on.
           {
             printf 'NODE_ENV=production\n'
+            # Marks this as the shared dev server (src/models/translations/offline-voices-rights.ts).
+            # Never copy this line into a production deploy.
+            printf 'FORHU_DEV_SERVER=true\n'
             printf 'PORT=%s\n' "${{ env.APP_PORT }}"
             printf 'AWS_REGION=%s\n' "${{ env.AWS_REGION }}"
             printf 'AUDIO_STORAGE_DIR=/app/storage/audio\n'
@@ -147,7 +155,7 @@ jobs:
                    PAYMENT_WEBHOOK_SECRET PAYMENT_PROVIDER \
                    ACCESS_TOKEN_EXPIRY REFRESH_TOKEN_EXPIRY CORS_ORIGINS \
                    VOICE_OVER_MAX_BYTES VOICE_OVER_MAX_SECONDS \
-                   VOICE_OVER_FLAG_THRESHOLD TZ; do
+                   VOICE_OVER_FLAG_THRESHOLD OFFLINE_VOICES_TEST_TRANSLATIONS TZ; do
             v="${!k:-}"
             if [ -n "$v" ]; then printf '%s=%s\n' "$k" "$v" >> env.tmp; fi
           done
