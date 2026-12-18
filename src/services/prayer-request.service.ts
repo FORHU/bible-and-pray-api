@@ -24,6 +24,7 @@ import {
   withRequestPreview,
   prayerRequestRepository,
 } from "../repositories/prayer-request.repository";
+import { queuePrayerNotification } from "../repositories/notification.repository";
 import { getPrisma } from "../utils/prisma";
 
 const transactionOptions = { maxWait: 10_000, timeout: 10_000 };
@@ -258,6 +259,7 @@ export function createPrayerRequestService({ db, storage = defaultStorage, now =
             },
           });
           await tx.prayerRound.update({ where: { id: roundId }, data: { prayerCount: { increment: 1 } } });
+          await queuePrayerNotification(tx, { kind: "prayer_wall", recipientId: row.request.ownerId, actorId: viewer, requestId });
           return voiceView(voice, row.request, viewer, at);
         }, transactionOptions),
       );
