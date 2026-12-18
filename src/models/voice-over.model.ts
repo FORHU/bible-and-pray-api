@@ -33,6 +33,8 @@ export const VoiceOverErrors = {
   audioTooLarge: () => new VoiceOverError(413, "audio_too_large", "The recording file is too large."),
   alreadyReported: () => new VoiceOverError(409, "already_reported", "You have already reported this voice-over."),
   ownVoiceOver: () => new VoiceOverError(403, "own_voice_over", "You cannot report your own voice-over."),
+  agreementOutdated: () =>
+    new VoiceOverError(409, "agreement_outdated", "The recording agreement has changed. Read the new one and agree again."),
   invalidTransition: (status: VoiceOverStatus) =>
     new VoiceOverError(409, "invalid_transition", `This voice-over is ${status.replace("_", " ")} and cannot change that way.`),
 };

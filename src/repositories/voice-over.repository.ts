@@ -95,13 +95,41 @@ export const voiceOverRepository = (db: Db) => ({
     });
   },
 
-  /** A book's live recordings in [statuses], in reading order, for its offline voice manifest. */
-  offlineBook(ref: { version: string; bookId: string }, statuses: VoiceOverStatus[]) {
+  /**
+   * A book's live recordings in [statuses] whose readers accepted recording agreement
+   * [agreementVersion] and have not withdrawn it, in reading order, for its offline voice manifest.
+   */
+  offlineBook(ref: { version: string; bookId: string }, statuses: VoiceOverStatus[], agreementVersion: string) {
     return db.voiceOver.findMany({
-      where: { ...ref, live: true, status: { in: statuses } },
+      where: {
+        ...ref,
+        live: true,
+        status: { in: statuses },
+        user: { recordingAgreements: { some: { version: agreementVersion, withdrawnAt: null } } },
+      },
       orderBy: [{ chapter: "asc" }, { verse: "asc" }],
       include: withContributor,
     });
+  },
+
+  /** [userId]'s acceptance of agreement [version], withdrawn or not; null if never accepted. */
+  agreement(userId: string, version: string) {
+    return db.recordingAgreement.findUnique({ where: { userId_version: { userId, version } } });
+  },
+
+  /** Records [userId]'s acceptance of agreement [version]; accepting again after withdrawing renews it. */
+  acceptAgreement(userId: string, version: string) {
+    return db.recordingAgreement.upsert({
+      where: { userId_version: { userId, version } },
+      create: { userId, version },
+      update: { acceptedAt: new Date(), withdrawnAt: null },
+    });
+  },
+
+  /** Withdraws [userId]'s acceptance of agreement [version]. Returns whether one was in force. */
+  async withdrawAgreement(userId: string, version: string) {
+    const { count } = await db.recordingAgreement.updateMany({ where: { userId, version, withdrawnAt: null }, data: { withdrawnAt: new Date() } });
+    return count === 1;
   },
 
   logManifestFetch(data: { userId: string; version: string; bookId: string; items: number }) {
