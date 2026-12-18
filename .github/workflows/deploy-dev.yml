@@ -138,6 +138,10 @@ jobs:
           # honoured because FORHU_DEV_SERVER=true is written below; a production deploy must
           # never write that, and without it the API ignores this setting.
           OFFLINE_VOICES_TEST_TRANSLATIONS: ${{ vars.OFFLINE_VOICES_TEST_TRANSLATIONS || '*' }}
+          # Offline voices for the team's testing also include recordings whose reader has not
+          # accepted the recording agreement (such as ones made before it existed), unless the dev
+          # environment's variable says false. Honoured only with FORHU_DEV_SERVER=true, like above.
+          OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT: ${{ vars.OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT || 'true' }}
           TZ: ${{ vars.TZ }}
         run: |
           set -euo pipefail
@@ -172,7 +176,8 @@ jobs:
                    PAYMENT_WEBHOOK_SECRET PAYMENT_PROVIDER \
                    ACCESS_TOKEN_EXPIRY REFRESH_TOKEN_EXPIRY CORS_ORIGINS \
                    VOICE_OVER_MAX_BYTES VOICE_OVER_MAX_SECONDS \
-                   VOICE_OVER_FLAG_THRESHOLD OFFLINE_VOICES_TEST_TRANSLATIONS TZ; do
+                   VOICE_OVER_FLAG_THRESHOLD OFFLINE_VOICES_TEST_TRANSLATIONS \
+                   OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT TZ; do
             v="${!k:-}"
             if [ -n "$v" ]; then printf '%s=%s\n' "$k" "$v" >> env.tmp; fi
           done
