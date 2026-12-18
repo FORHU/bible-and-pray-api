@@ -1,6 +1,7 @@
 import { parseDurationToMs } from "./duration.util";
 import { isDevServer, offlineVoicesTestTranslations, offlineVoicesWithoutAgreement } from "../models/translations/offline-voices-rights";
 import { parseServiceAccount } from "../services/push-sender.service";
+import { keylessConfigFromEnv, keylessConfigured } from "../services/firebase-keyless-signin";
 
 /**
  * Checks the environment before anything uses it, so a misconfigured deployment refuses to start
@@ -176,12 +177,22 @@ export function validateEnvironment(env: NodeJS.ProcessEnv): EnvironmentReport {
   // Push is optional: unset simply means no notifications (logged once at start by server.ts).
   // Set but unreadable is worth a warning, because it looks configured and sends nothing.
   const firebase = given(env.FIREBASE_SERVICE_ACCOUNT);
+  const keyless = keylessConfigFromEnv(env);
   if (firebase) {
     try {
       parseServiceAccount(firebase);
     } catch (error) {
-      warnings.push(`${(error as Error).message} Push notifications are off until it is fixed.`);
+      warnings.push(
+        keyless.config
+          ? `${(error as Error).message} It is ignored: push notifications sign in without a key instead.`
+          : `${(error as Error).message} Push notifications are off until it is fixed.`,
+      );
     }
+  }
+  if (!keyless.config && keylessConfigured(env)) {
+    warnings.push(
+      `Firebase sign-in without a key is missing ${keyless.missing.join(", ")}, so it is not used.`,
+    );
   }
 
   return { errors, warnings };

@@ -70,10 +70,17 @@ const start = async () => {
   offlineCopyTimer.unref();
 
   // Push notifications: reading reminders and "someone prayed for your request", every minute.
-  // Without FIREBASE_SERVICE_ACCOUNT nothing is sent, but settings and queued prayers still save.
+  // Without a way to sign in to Firebase (a service account key, or the keyless settings) nothing
+  // is sent, but settings and queued prayers still save.
   const push = pushSenderFromEnv(process.env);
   usePushSender(push.sender);
   if (push.problem) console.warn(`Push notifications are off: ${push.problem}.`);
+  // One line on whether Firebase sign-in works (and, without a key, which AWS identity it signs
+  // in as, which the Google Cloud setup grants). Deploy Dev prints it after the health check.
+  push
+    .checkSignIn?.()
+    .then((line) => console.log(line))
+    .catch(() => undefined);
   let notifying = false;
   async function sendDueNotifications() {
     if (notifying) return;
