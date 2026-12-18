@@ -46,6 +46,18 @@ describe("validateEnvironment", () => {
     expect(validateEnvironment(completeProduction())).to.deep.equal({ errors: [], warnings: [] });
   });
 
+  it("warns, without the key, when FIREBASE_SERVICE_ACCOUNT is set but unreadable, and is quiet when it is unset or good", () => {
+    const key = "-----BEGIN PRIVATE KEY-----SENTINEL-FIREBASE-KEY-----END PRIVATE KEY-----";
+    const broken = validateEnvironment({ ...completeProduction(), FIREBASE_SERVICE_ACCOUNT: JSON.stringify({ private_key: key }) });
+    expect(broken.errors).to.deep.equal([]);
+    expect(broken.warnings).to.have.length(1);
+    expect(broken.warnings[0]).to.contain("Push notifications are off");
+    expect(broken.warnings[0]).to.not.contain("SENTINEL-FIREBASE-KEY");
+
+    const good = JSON.stringify({ project_id: "p", client_email: "e@p.iam.gserviceaccount.com", private_key: key });
+    expect(validateEnvironment({ ...completeProduction(), FIREBASE_SERVICE_ACCOUNT: good })).to.deep.equal({ errors: [], warnings: [] });
+  });
+
   it("refuses to start without either token secret, naming the one that is missing", () => {
     for (const name of ["ACCESS_TOKEN_SECRET", "REFRESH_TOKEN_SECRET"]) {
       const { errors, warnings } = validateEnvironment(without(completeProduction(), name));

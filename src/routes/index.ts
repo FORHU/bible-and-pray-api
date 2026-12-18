@@ -8,6 +8,7 @@ import { createStoreRouter } from "./store.route";
 import { createVoiceOverRouter } from "./voice-over.route";
 import { createPrayerRequestRouter } from "./prayer-request.route";
 import { createCircleRouter } from "./circle.route";
+import { createNotificationRouter } from "./notification.route";
 
 const router = express.Router();
 
@@ -42,5 +43,6 @@ router.use("/v1/circles", createCircleRouter());
 router.use("/v1", createReadingRouter());
 router.use("/v1/admin", createAdminRouter());
 router.use("/v1/store", createStoreRouter());
+router.use("/v1/notifications", createNotificationRouter());
 
 export default router;
