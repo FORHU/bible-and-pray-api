@@ -134,7 +134,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           # Firebase sign-in without a key (see the header). None of these is secret.
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'bible-and-pray' }}
-          FIREBASE_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.FIREBASE_WORKLOAD_IDENTITY_PROVIDER || 'projects/113828800017/locations/global/workloadIdentityPools/forhu-dev-aws/providers/aws' }}
+          FIREBASE_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.FIREBASE_WORKLOAD_IDENTITY_PROVIDER || 'projects/113828800017/locations/global/workloadIdentityPools/forhu-dev-aws/providers/aws-dev' }}
           FIREBASE_SERVICE_ACCOUNT_EMAIL: ${{ vars.FIREBASE_SERVICE_ACCOUNT_EMAIL || 'firebase-adminsdk-fbsvc@bible-and-pray.iam.gserviceaccount.com' }}
           ACCESS_TOKEN_EXPIRY: ${{ vars.ACCESS_TOKEN_EXPIRY }}
           REFRESH_TOKEN_EXPIRY: ${{ vars.REFRESH_TOKEN_EXPIRY }}
