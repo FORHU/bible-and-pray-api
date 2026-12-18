@@ -10,6 +10,7 @@ import { handle, positiveIntParam, sendError, uuidParam, validate } from "../uti
 const chapterParams = Joi.object({ version: Joi.string().required(), book: Joi.string().required(), chapter: positiveIntParam });
 const verseParams = chapterParams.keys({ verse: positiveIntParam });
 const idParams = Joi.object({ id: uuidParam });
+const agreementBody = Joi.object({ version: Joi.string().max(100).required() });
 const audioQuery = Joi.object({ variant: Joi.string().valid("original", "offline").default("original") });
 const reportBody = Joi.object({
   reason: Joi.string()
@@ -24,6 +25,9 @@ const reportBody = Joi.object({
  * - GET  /bible/:version/books/:book/chapters/:chapter/voice-overs   (token optional)
  * - POST /bible/:version/books/:book/chapters/:chapter/verses/:verse/voice-over   (audio body)
  * - GET  /voice-overs/mine
+ * - GET    /voice-overs/agreement   (the recording agreement, and whether you accepted it)
+ * - POST   /voice-overs/agreement   ({ version }: accept it)
+ * - DELETE /voice-overs/agreement   (withdraw it)
  * - GET  /voice-overs/:id/audio   (?variant=offline: the compressed copy for offline download)
  * - POST /voice-overs/:id/reports
  */
@@ -90,6 +94,32 @@ export function createVoiceOverRouter({
     auth.requireUser,
     handle(async (req: Request, res) => {
       res.json({ message: await service.mine(userIdOf(req)) });
+    }),
+  );
+
+  router.get(
+    "/voice-overs/agreement",
+    auth.requireUser,
+    handle(async (req: Request, res) => {
+      res.set("Cache-Control", "no-store").json({ message: await service.agreement(userIdOf(req)) });
+    }),
+  );
+
+  router.post(
+    "/voice-overs/agreement",
+    auth.requireUser,
+    handle(async (req: Request, res) => {
+      const body = validate(res, agreementBody, req.body ?? {});
+      if (!body) return;
+      res.set("Cache-Control", "no-store").json({ message: await service.acceptAgreement(userIdOf(req), body.version) });
+    }),
+  );
+
+  router.delete(
+    "/voice-overs/agreement",
+    auth.requireUser,
+    handle(async (req: Request, res) => {
+      res.set("Cache-Control", "no-store").json({ message: await service.withdrawAgreement(userIdOf(req)) });
     }),
   );
 

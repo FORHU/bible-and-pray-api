@@ -66,6 +66,7 @@ model User {
   purchases     BookPurchase[]
   entitlements  BookEntitlement[]
   voiceManifestFetches VoiceManifestFetch[]
+  recordingAgreements RecordingAgreement[]
   chapterReads  ChapterRead[]
   prayerRequests PrayerRequest[] @relation("PrayerRequestOwner")
   savedPrayerRequests PrayerSave[]
@@ -288,6 +289,23 @@ model VoiceManifestFetch {
   @@index([userId, createdAt])
   @@index([version, bookId, createdAt])
   @@map("voice_manifest_fetches")
+}
+
+/// A reader's acceptance of one version of the recording agreement (src/models/recording-agreement.ts).
+/// Only recordings by readers who accepted the current version, and have not withdrawn it, go
+/// into offline voice downloads. Kept, not deleted, when withdrawn, as a record of what was agreed.
+model RecordingAgreement {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  version     String
+  acceptedAt  DateTime  @default(now()) @map("accepted_at")
+  withdrawnAt DateTime? @map("withdrawn_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, version], map: "recording_agreements_one_per_user_version")
+  @@index([version, withdrawnAt])
+  @@map("recording_agreements")
 }
 
 enum ReportReason {

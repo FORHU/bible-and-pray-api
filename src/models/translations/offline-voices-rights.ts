@@ -1,10 +1,10 @@
 /**
  * Whether each translation may offer its community voice-overs for offline download.
  *
- * Every switch is off until someone qualified confirms, for that translation, both the Bible text
- * rights (the edition's license or public-domain status in every country the app is sold in) and
- * the rights in the recordings themselves: contributor terms that let FORHU store, stream, offer
- * for offline download and include a recording in a paid book.
+ * The switch covers the Bible text: whether the edition's licence or public-domain status lets its
+ * recordings be stored, streamed and downloaded for offline listening. The recordings themselves
+ * are covered reader by reader: a recording goes into offline downloads only when its reader has
+ * accepted the current recording agreement (see recording-agreement.ts), whatever this switch says.
  *
  * Turning a switch on is a code change that records who approved it, when and for which
  * countries, the way kor-korean-rights.ts records the KRV position. Kept apart from the
@@ -14,30 +14,43 @@ export type OfflineVoicesRights =
   | { enabled: false; pending: string }
   | { enabled: true; approvedBy: string; approvedOn: string; countries: string[]; notes?: string };
 
-const contributorTerms =
-  "Contributor terms that cover offline download and paid books are not in place yet, for any translation.";
+/**
+ * Joel (FORHU) asked on 2026-12-18 to turn offline voices on for the translations the copyright
+ * list cleared. That list was read from each edition's eBible.org copyright page (and, for the
+ * Textbibel and Kralice, the age of the text); it is not a lawyer's opinion. No country limit was
+ * given, so `countries` is every country the app is offered in.
+ */
+const cleared = (notes: string): OfflineVoicesRights => ({
+  enabled: true,
+  approvedBy: "Joel, FORHU (copyright list of 2026-12-18)",
+  approvedOn: "2026-12-18",
+  countries: ["*"],
+  notes,
+});
 
-const publicDomain = `Confirm public-domain status in each country the app is sold in. ${contributorTerms}`;
+const publicDomain = cleared("Public domain.");
 
-const biblica =
-  "Confirm that recordings read from this CC BY-SA 4.0 text, saved offline and sold with a paid book meet the license, " +
-  `and how attribution shows offline. ${contributorTerms}`;
+const biblica = cleared(
+  "Biblica, Inc., CC BY-SA 4.0: free to share in any format with credit. The translation's credit " +
+    "line (its attribution) is sent with every offline voice manifest and shown with the downloaded files. " +
+    "Biblica's trademark needs its permission if the text is changed; recordings read the text as is.",
+);
 
 export const offlineVoicesRights: Record<string, OfflineVoicesRights> = {
-  "en-asv": { enabled: false, pending: publicDomain },
-  "arb-kehm": { enabled: false, pending: biblica },
-  "ny-tccl": { enabled: false, pending: biblica },
-  "cs-bkr": { enabled: false, pending: publicDomain },
-  "ee-oal": { enabled: false, pending: biblica },
-  "de-tkw": { enabled: false, pending: publicDomain },
+  "en-asv": publicDomain,
+  "arb-kehm": biblica,
+  "ny-tccl": biblica,
+  "cs-bkr": publicDomain,
+  "ee-oal": biblica,
+  "de-tkw": publicDomain,
   "kor-korean": {
     enabled: false,
     pending:
-      "The Korean Bible Society position covers the text only; the separate workstream for user-recorded audio, " +
-      `private downloads and paid services, in each country, is not finished. ${contributorTerms}`,
+      "The Korean Bible Society states the economic term ended in Korea on 2011-12-31; its status outside Korea " +
+      "(the Philippines, the United States and elsewhere) needs a lawyer's review before offline voices are offered.",
   },
-  "sr-Latn-srp1865": { enabled: false, pending: publicDomain },
-  "es-bes": { enabled: false, pending: publicDomain },
+  "sr-Latn-srp1865": publicDomain,
+  "es-bes": publicDomain,
 };
 
 /**

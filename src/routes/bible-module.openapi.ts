@@ -125,6 +125,44 @@
  *     responses:
  *       200: { description: "{ limit: 66, used, items: VoiceOver[] } (removed ones included, with their status)" }
  *
+ * /v1/voice-overs/agreement:
+ *   get:
+ *     tags: [Voice-overs]
+ *     summary: The recording agreement, and whether you accepted it
+ *     description: >
+ *       The app shows it before a reader records. Only recordings by readers who accepted the
+ *       current version (and have not withdrawn it) go into offline voice downloads; the others keep
+ *       streaming. While draft is true the wording is a placeholder pending legal review.
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: "{ version, draft, title, body: string[], accepted, acceptedAt }" }
+ *       401: { description: Not signed in. }
+ *   post:
+ *     tags: [Voice-overs]
+ *     summary: Accept the recording agreement
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [version]
+ *             properties:
+ *               version: { type: string, description: The version the reader was shown. }
+ *     responses:
+ *       200: { description: The agreement, now accepted. }
+ *       401: { description: Not signed in. }
+ *       409: { description: "The wording changed since the reader was shown it (agreement_outdated): show the new one." }
+ *   delete:
+ *     tags: [Voice-overs]
+ *     summary: Withdraw your acceptance
+ *     description: Your recordings leave offline voice downloads and keep streaming. The record of what you agreed stays.
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: The agreement, no longer accepted. }
+ *       401: { description: Not signed in. }
+ *
  * /v1/voice-overs/{id}/audio:
  *   get:
  *     tags: [Voice-overs]
@@ -139,7 +177,7 @@
  *       200: { description: The recording. }
  *       206: { description: Part of the recording. }
  *       307: { description: Stored in S3; redirects to a signed link valid for 5 minutes. }
- *       404: { description: "No such voice-over, or it was removed. For variant=offline also: not in offline packs (flagged, rights switch off) or its copy is not made yet." }
+ *       404: { description: "No such voice-over, or it was removed. For variant=offline also: not in offline packs (flagged, rights switch off, its reader has not accepted the recording agreement) or its copy is not made yet." }
  *
  * /v1/voice-overs/{id}/reports:
  *   post:
@@ -225,7 +263,7 @@
  *     summary: List a book's voice-overs for offline listening (free)
  *     description: >
  *       The manifest of the book's offline voice files: live recordings that are active or approved
- *       and whose compressed copy (AAC 32 kbps, M4A) is ready. Download each file from its audioUrl
+ *       whose reader accepted the current recording agreement, and whose compressed copy (AAC 32 kbps, M4A) is ready. Download each file from its audioUrl
  *       (the public audio route with variant=offline) and check it against sha256. Only for
  *       translations whose offline voices rights were signed off; every fetch is logged. Send the
  *       last ETag in If-None-Match to get 304 when nothing changed. Limited to 120 a reader an hour.
@@ -234,7 +272,7 @@
  *       - { in: path, name: bookId, required: true, schema: { type: string } }
  *       - { in: query, name: version, schema: { type: string, default: en-asv } }
  *     responses:
- *       200: { description: "{ format: biblenprayer.voices.v1, translation, book, revision, totalBytes, pending, items: [{ id, chapter, verse, durationMs, sizeBytes, sha256, mimeType, contributorName, audioUrl }] }" }
+ *       200: { description: "{ format: biblenprayer.voices.v1, translation: { id, name, abbreviation, attribution }, book, revision, totalBytes, pending, items: [{ id, chapter, verse, durationMs, sizeBytes, sha256, mimeType, contributorName, audioUrl }] }" }
  *       304: { description: Unchanged since the ETag sent. }
  *       409: { description: "Offline voices are not available for this translation yet (offline_voices_unavailable)." }
  *       429: { description: Too many manifest requests (rate_limited). }

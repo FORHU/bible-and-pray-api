@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { PrismaClient } from "@prisma/client";
 import { findTranslation, offlineVoicesEnabled as defaultOfflineVoicesEnabled } from "../models/bible.model";
+import { RECORDING_AGREEMENT } from "../models/recording-agreement";
 import { StoreErrors } from "../models/store.model";
 import { audioUrl, contributorName } from "../models/voice-over.model";
 import { voiceOverRepository } from "../repositories/voice-over.repository";
@@ -11,6 +12,8 @@ type Deps = {
   db: () => PrismaClient;
   /** The per-translation rights switch (see offline-voices-rights.ts). */
   offlineVoicesEnabled?: (version: string) => boolean;
+  /** The recording agreement readers must have accepted for their recordings to go offline. */
+  agreementVersion?: string;
 };
 
 export type VoiceManifestItem = {
@@ -31,11 +34,15 @@ export type VoiceManifestItem = {
  * purchase needed; the translation's rights switch still decides). The files
  * themselves come through the public audio route with `?variant=offline`, as streaming does.
  */
-export function createOfflineVoiceService({ db, offlineVoicesEnabled = defaultOfflineVoicesEnabled }: Deps) {
+export function createOfflineVoiceService({
+  db,
+  offlineVoicesEnabled = defaultOfflineVoicesEnabled,
+  agreementVersion = RECORDING_AGREEMENT.version,
+}: Deps) {
   return {
     /**
-     * Every live recording of [bookId] in [version] that goes into offline packs and whose
-     * compressed copy is ready. `revision` changes whenever the list, a file or a name changes.
+     * Every live recording of [bookId] in [version] that goes into offline packs (its reader
+     * accepted the current recording agreement) and whose compressed copy is ready. `revision` changes whenever the list, a file or a name changes.
      */
     async manifest(bookId: string, version: string) {
       const translation = findTranslation(version);
@@ -43,7 +50,7 @@ export function createOfflineVoiceService({ db, offlineVoicesEnabled = defaultOf
       if (!translation || !book) throw StoreErrors.bookNotFound();
       if (!offlineVoicesEnabled(version)) throw StoreErrors.offlineVoicesUnavailable();
 
-      const rows = await voiceOverRepository(db()).offlineBook({ version, bookId }, [...OFFLINE_STATUSES]);
+      const rows = await voiceOverRepository(db()).offlineBook({ version, bookId }, [...OFFLINE_STATUSES], agreementVersion);
       const items: VoiceManifestItem[] = [];
       let pending = 0;
       for (const row of rows) {
