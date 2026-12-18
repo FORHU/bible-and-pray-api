@@ -1,5 +1,5 @@
 import { parseDurationToMs } from "./duration.util";
-import { offlineVoicesTestTranslations } from "../models/translations/offline-voices-rights";
+import { isDevServer, offlineVoicesTestTranslations } from "../models/translations/offline-voices-rights";
 
 /**
  * Checks the environment before anything uses it, so a misconfigured deployment refuses to start
@@ -150,12 +150,14 @@ export function validateEnvironment(env: NodeJS.ProcessEnv): EnvironmentReport {
   }
 
   const testVoices = given(env.OFFLINE_VOICES_TEST_TRANSLATIONS);
-  if (testVoices && isProduction(env)) {
+  if (testVoices && isProduction(env) && !isDevServer(env)) {
     warnings.push("OFFLINE_VOICES_TEST_TRANSLATIONS is ignored in production: offline voices follow the rights switches only.");
   } else if (testVoices) {
+    const listed = offlineVoicesTestTranslations(env);
+    const which = listed.includes("*") ? "every translation" : listed.join(", ");
+    const where = isDevServer(env) ? "On the dev server only" : "Development only";
     warnings.push(
-      `Offline voices are on for testing in ${offlineVoicesTestTranslations(env).join(", ")} ` +
-        "(OFFLINE_VOICES_TEST_TRANSLATIONS), whatever their rights switch says. Development only.",
+      `Offline voices are on for testing in ${which} (OFFLINE_VOICES_TEST_TRANSLATIONS), whatever their rights switch says. ${where}.`,
     );
   }
 
