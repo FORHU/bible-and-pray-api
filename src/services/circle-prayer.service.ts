@@ -11,6 +11,7 @@ import {
   CirclePrayerRequestRow,
 } from "../repositories/circle-prayer.repository";
 import { circleActivityRepository } from "../repositories/circle-activity.repository";
+import { queuePrayerNotification } from "../repositories/notification.repository";
 import { getPrisma } from "../utils/prisma";
 import { isUniqueViolation } from "../utils/prisma-errors";
 
@@ -123,6 +124,13 @@ export function createCirclePrayerService({ db }: Deps) {
           actorId: input.userId,
           requestId: input.requestId,
           message: `${request.author.displayName?.trim() || "Member"}'s request`,
+        });
+        await queuePrayerNotification(tx, {
+          kind: "circle_prayer",
+          recipientId: request.authorId,
+          actorId: input.userId,
+          requestId: input.requestId,
+          circleId: input.circleId,
         });
       });
       return { prayedCount: await repo().countMarks(input.requestId), prayedByMe: true };

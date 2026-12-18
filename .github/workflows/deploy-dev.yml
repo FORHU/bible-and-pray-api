@@ -19,7 +19,9 @@ name: Deploy Dev
 #      /opt/forhu-dev/credentials/bible-and-pray.env, and is merged in at deploy time.
 #      Setting it here would override the shared value and point the app at the wrong
 #      database — which in production reads as data loss, not as a config error.
-#   4. HOST_PORT is allocated per project and must not change; see
+#   4. Optional `dev` environment secret FIREBASE_SERVICE_ACCOUNT: the service account JSON
+#      of the dev Firebase project, pasted whole. Without it push notifications are off.
+#   5. HOST_PORT is allocated per project and must not change; see
 #      /etc/caddy/sites/00-PORTS.md on the box. APP_PORT must match PORT in src/config.ts.
 
 on:
@@ -119,6 +121,9 @@ jobs:
           REFRESH_TOKEN_SECRET: ${{ secrets.REFRESH_TOKEN_SECRET }}
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
           PAYMENT_WEBHOOK_SECRET: ${{ secrets.PAYMENT_WEBHOOK_SECRET }}
+          # Firebase service account JSON for push notifications (the dev Firebase project).
+          # Optional: unset, the API starts with push turned off.
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           ACCESS_TOKEN_EXPIRY: ${{ vars.ACCESS_TOKEN_EXPIRY }}
           REFRESH_TOKEN_EXPIRY: ${{ vars.REFRESH_TOKEN_EXPIRY }}
           # Comma-separated browser origins. Unset leaves the API open to uncredentialed
@@ -150,6 +155,17 @@ jobs:
             printf 'AWS_REGION=%s\n' "${{ env.AWS_REGION }}"
             printf 'AUDIO_STORAGE_DIR=/app/storage/audio\n'
           } > env.tmp
+
+          # The service account JSON spans several lines and the env file holds one per key, so
+          # it is written compacted and base64-encoded; the API accepts either form. A secret that
+          # is not valid JSON stops the deploy here rather than turning push off in silence.
+          if [ -n "${FIREBASE_SERVICE_ACCOUNT:-}" ]; then
+            encoded="$(printf '%s' "$FIREBASE_SERVICE_ACCOUNT" | jq -ce 'select(.private_key and .client_email and .project_id)' | base64 -w0)" || {
+              echo "::error::FIREBASE_SERVICE_ACCOUNT is not a Firebase service account JSON."
+              exit 1
+            }
+            printf 'FIREBASE_SERVICE_ACCOUNT=%s\n' "$encoded" >> env.tmp
+          fi
 
           for k in ACCESS_TOKEN_SECRET REFRESH_TOKEN_SECRET SECRET_KEY \
                    PAYMENT_WEBHOOK_SECRET PAYMENT_PROVIDER \

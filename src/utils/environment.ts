@@ -1,5 +1,6 @@
 import { parseDurationToMs } from "./duration.util";
 import { isDevServer, offlineVoicesTestTranslations } from "../models/translations/offline-voices-rights";
+import { parseServiceAccount } from "../services/push-sender.service";
 
 /**
  * Checks the environment before anything uses it, so a misconfigured deployment refuses to start
@@ -159,6 +160,17 @@ export function validateEnvironment(env: NodeJS.ProcessEnv): EnvironmentReport {
     warnings.push(
       `Offline voices are on for testing in ${which} (OFFLINE_VOICES_TEST_TRANSLATIONS), whatever their rights switch says. ${where}.`,
     );
+  }
+
+  // Push is optional: unset simply means no notifications (logged once at start by server.ts).
+  // Set but unreadable is worth a warning, because it looks configured and sends nothing.
+  const firebase = given(env.FIREBASE_SERVICE_ACCOUNT);
+  if (firebase) {
+    try {
+      parseServiceAccount(firebase);
+    } catch (error) {
+      warnings.push(`${(error as Error).message} Push notifications are off until it is fixed.`);
+    }
   }
 
   return { errors, warnings };
