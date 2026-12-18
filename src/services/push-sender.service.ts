@@ -1,14 +1,30 @@
 import axios from "axios";
 import jwt from "jsonwebtoken";
 import { PushMessage } from "../models/notification.model";
+import {
+  AccessToken,
+  AwsCredentialSource,
+  HttpPost,
+  KeylessConfig,
+  awsCallerArn,
+  createKeylessTokenSource,
+  keylessConfigFromEnv,
+  keylessConfigured,
+} from "./firebase-keyless-signin";
 
 /**
  * Sends one push to one phone through Firebase Cloud Messaging (the HTTP v1 API).
  *
  * The API calls FCM directly rather than through firebase-admin: the current firebase-admin pulls
  * in a package that needs Node 24, while this service runs on Node 22 (see Dockerfile), and the
- * one call needed here is small. Auth is the standard service-account flow: a JWT signed with the
- * account's private key is exchanged for a one-hour access token, which is cached.
+ * one call needed here is small. It signs in to Google one of two ways, and caches the one-hour
+ * access token either way:
+ *  - with a service account key (FIREBASE_SERVICE_ACCOUNT): a JWT signed with the key is
+ *    exchanged for a token (the standard service-account flow);
+ *  - without a key (FIREBASE_PROJECT_ID, FIREBASE_WORKLOAD_IDENTITY_PROVIDER and
+ *    FIREBASE_SERVICE_ACCOUNT_EMAIL): the server's own AWS identity is traded for a token that
+ *    acts as the service account (see firebase-keyless-signin.ts). Used where the organisation
+ *    forbids service account keys.
  */
 
 /** `invalid_token`: FCM says the phone no longer has this token, so it should be forgotten. */
@@ -16,6 +32,12 @@ export type PushResult = "sent" | "invalid_token" | "failed";
 
 export type PushSender = {
   readonly enabled: boolean;
+  /**
+   * False while the sender cannot sign in to Google. The notification job then leaves
+   * everything pending, as if push were off, rather than spending queued prayers on sends that
+   * are sure to fail. Optional: a sender without it is always ready.
+   */
+  ready?(): Promise<boolean>;
   send(token: string, message: PushMessage): Promise<PushResult>;
 };
 
@@ -26,9 +48,12 @@ export type ServiceAccount = {
   tokenUri: string;
 };
 
-/** Push turned off: every send is a no-op. Used when FIREBASE_SERVICE_ACCOUNT is not set. */
+/** Push turned off: every send is a no-op. Used when neither way to sign in is configured. */
 export const disabledPushSender: PushSender = {
   enabled: false,
+  async ready() {
+    return false;
+  },
   async send() {
     return "failed";
   },
@@ -72,12 +97,6 @@ export function parseServiceAccount(raw: string): ServiceAccount {
   };
 }
 
-type HttpPost = (
-  url: string,
-  body: unknown,
-  headers: Record<string, string>,
-) => Promise<{ status: number; data: unknown }>;
-
 const axiosPost: HttpPost = async (url, body, headers) => {
   const response = await axios.post(url, body, {
     headers,
@@ -107,18 +126,19 @@ function isDeadToken(status: number, data: unknown): boolean {
   return status === 400 && /registration token/i.test(error?.message ?? "");
 }
 
-export function createFcmPushSender(
-  account: ServiceAccount,
-  {
-    post = axiosPost,
-    now = () => Date.now(),
-    log = console,
-  }: { post?: HttpPost; now?: () => number; log?: Pick<Console, "error"> } = {},
-): PushSender {
-  let cached: { token: string; expiresAt: number } | null = null;
+type SenderOptions = {
+  post?: HttpPost;
+  now?: () => number;
+  log?: Pick<Console, "error">;
+};
 
-  async function accessToken(): Promise<string> {
-    if (cached && cached.expiresAt - 60_000 > now()) return cached.token;
+/** The service-account-key sign-in: a JWT signed with the private key, exchanged for a token. */
+function serviceAccountTokenSource(
+  account: ServiceAccount,
+  post: HttpPost,
+  now: () => number,
+): () => Promise<AccessToken> {
+  return async () => {
     const issuedAt = Math.floor(now() / 1000);
     const assertion = jwt.sign(
       {
@@ -145,20 +165,76 @@ export function createFcmPushSender(
     if (response.status !== 200 || !data?.access_token) {
       throw new Error(`Firebase sign-in failed with HTTP ${response.status}.`);
     }
-    cached = {
+    return {
       token: data.access_token,
       expiresAt: now() + (data.expires_in ?? 3600) * 1000,
     };
+  };
+}
+
+export function createFcmPushSender(
+  account: ServiceAccount,
+  { post = axiosPost, now = () => Date.now(), log = console }: SenderOptions = {},
+): PushSender {
+  return createFcmSender(
+    account.projectId,
+    serviceAccountTokenSource(account, post, now),
+    { post, now, log },
+  );
+}
+
+export function createKeylessPushSender(
+  config: KeylessConfig,
+  {
+    post = axiosPost,
+    now = () => Date.now(),
+    log = console,
+    awsCredentials,
+  }: SenderOptions & { awsCredentials?: AwsCredentialSource } = {},
+): PushSender {
+  return createFcmSender(
+    config.projectId,
+    createKeylessTokenSource(config, FCM_SCOPE, { post, now, awsCredentials }),
+    { post, now, log },
+  );
+}
+
+/** Sends through FCM in [projectId], with access tokens from [fetchToken], cached until near expiry. */
+function createFcmSender(
+  projectId: string,
+  fetchToken: () => Promise<AccessToken>,
+  { post = axiosPost, now = () => Date.now(), log = console }: SenderOptions,
+): PushSender {
+  let cached: AccessToken | null = null;
+  // The last sign-in failure logged, so a failure that lasts hours is logged once, not every minute.
+  let lastProblem: string | null = null;
+
+  async function accessToken(): Promise<string> {
+    if (cached && cached.expiresAt - 60_000 > now()) return cached.token;
+    cached = await fetchToken();
     return cached.token;
   }
 
   return {
     enabled: true,
+    async ready() {
+      try {
+        await accessToken();
+        lastProblem = null;
+        return true;
+      } catch (error) {
+        const problem = error instanceof Error ? error.message : String(error);
+        if (problem !== lastProblem)
+          log.error(`Push notifications are waiting for Firebase sign-in: ${problem}`);
+        lastProblem = problem;
+        return false;
+      }
+    },
     async send(token, message) {
       try {
         const bearer = await accessToken();
         const response = await post(
-          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.projectId)}/messages:send`,
+          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`,
           {
             message: {
               token,
@@ -194,23 +270,71 @@ export function createFcmPushSender(
   };
 }
 
-/** The sender this process uses, from FIREBASE_SERVICE_ACCOUNT, and why push is off if it is. */
-export function pushSenderFromEnv(env: NodeJS.ProcessEnv): {
+/**
+ * The sender this process uses, and why push is off if it is. A valid FIREBASE_SERVICE_ACCOUNT
+ * key wins; otherwise the three keyless settings sign in with the server's AWS identity.
+ * `checkSignIn`, when present, tries the sign-in once and describes the result in one line for
+ * the startup log (it never throws).
+ */
+export function pushSenderFromEnv(
+  env: NodeJS.ProcessEnv,
+  {
+    post = axiosPost,
+    awsCredentials,
+  }: { post?: HttpPost; awsCredentials?: AwsCredentialSource } = {},
+): {
   sender: PushSender;
   problem: string | null;
+  checkSignIn?: () => Promise<string>;
 } {
   const raw = env.FIREBASE_SERVICE_ACCOUNT?.trim();
-  if (!raw)
+  let keyProblem: string | null = null;
+  if (raw) {
+    try {
+      const sender = createFcmPushSender(parseServiceAccount(raw), { post });
+      return {
+        sender,
+        problem: null,
+        checkSignIn: async () =>
+          `Firebase sign-in with the service account key: ${
+            (await sender.ready?.()) ? "works, push notifications are on" : "failed (see the error above)"
+          }`,
+      };
+    } catch (error) {
+      keyProblem = (error as Error).message;
+    }
+  }
+
+  const keyless = keylessConfigFromEnv(env);
+  if (keyless.config) {
+    const config = keyless.config;
+    const sender = createKeylessPushSender(config, { post, awsCredentials });
+    return {
+      sender,
+      problem: null,
+      checkSignIn: async () => {
+        let identity: string;
+        try {
+          identity = await awsCallerArn(config, { post, awsCredentials });
+        } catch (error) {
+          identity = `unknown (${(error as Error).message})`;
+        }
+        const works = await sender.ready?.();
+        return `Firebase sign-in without a key, as AWS identity ${identity}: ${
+          works ? "works, push notifications are on" : "failed (see the error above)"
+        }`;
+      },
+    };
+  }
+
+  if (keyProblem) return { sender: disabledPushSender, problem: keyProblem };
+  if (keylessConfigured(env))
     return {
       sender: disabledPushSender,
-      problem: "FIREBASE_SERVICE_ACCOUNT is not set",
+      problem: `Firebase sign-in without a key is missing ${keyless.missing.join(", ")}`,
     };
-  try {
-    return {
-      sender: createFcmPushSender(parseServiceAccount(raw)),
-      problem: null,
-    };
-  } catch (error) {
-    return { sender: disabledPushSender, problem: (error as Error).message };
-  }
+  return {
+    sender: disabledPushSender,
+    problem: "FIREBASE_SERVICE_ACCOUNT is not set",
+  };
 }
