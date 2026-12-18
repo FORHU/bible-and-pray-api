@@ -8,7 +8,9 @@ import { createAuth } from "../src/middleware/auth.middleware";
 import { jsonBody } from "../src/middleware/body.middleware";
 import { ChapterRef, publicTranslation, translations, Verse } from "../src/models/bible.model";
 import { StoreError, StoreErrors } from "../src/models/store.model";
+import { RECORDING_AGREEMENT } from "../src/models/recording-agreement";
 import { offlineVoicesEnabled, offlineVoicesRights } from "../src/models/translations/offline-voices-rights";
+import { VoiceOverError } from "../src/models/voice-over.model";
 import { validateEnvironment } from "../src/utils/environment";
 import { createStoreRouter, manifestLimiter } from "../src/routes/store.route";
 import { createVoiceOverRouter } from "../src/routes/voice-over.route";
@@ -43,11 +45,26 @@ async function rejection(promise: Promise<unknown>): Promise<StoreError> {
 }
 
 describe("Offline voices rights switch", () => {
-  it("has a switch for every translation the app serves, and every one is off", () => {
+  /** The translations the copyright list of 2026-12-18 cleared; Korean waits for a lawyer. */
+  const cleared = ["en-asv", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "sr-Latn-srp1865", "es-bes"];
+
+  it("has a switch for every translation the app serves: on for the cleared ones, off for Korean", () => {
     for (const translation of translations) {
       expect(offlineVoicesRights, translation.id).to.have.property(translation.id);
-      expect(offlineVoicesRights[translation.id].enabled, translation.id).to.equal(false);
-      expect(offlineVoicesEnabled(translation.id, {}), translation.id).to.equal(false);
+      const on = cleared.includes(translation.id);
+      expect(offlineVoicesRights[translation.id].enabled, translation.id).to.equal(on);
+      expect(offlineVoicesEnabled(translation.id, {}), translation.id).to.equal(on);
+    }
+    expect(offlineVoicesEnabled("kor-korean", {})).to.equal(false);
+  });
+
+  it("records who approved each switch that is on, and when", () => {
+    for (const rights of Object.values(offlineVoicesRights)) {
+      if (rights.enabled) {
+        expect(rights.approvedBy).to.match(/\S{3,}/);
+        expect(rights.approvedOn).to.match(/^\d{4}-\d{2}-\d{2}$/);
+        expect(rights.countries).to.not.be.empty;
+      }
     }
   });
 
@@ -58,13 +75,12 @@ describe("Offline voices rights switch", () => {
   });
 
   it("turns listed translations on for testing, outside production only", () => {
-    const testing = { NODE_ENV: "development", OFFLINE_VOICES_TEST_TRANSLATIONS: " en-asv , de-tkw," };
-    expect(offlineVoicesEnabled("en-asv", testing)).to.equal(true);
-    expect(offlineVoicesEnabled("de-tkw", testing)).to.equal(true);
-    expect(offlineVoicesEnabled("es-bes", testing)).to.equal(false);
+    const testing = { NODE_ENV: "development", OFFLINE_VOICES_TEST_TRANSLATIONS: " kor-korean , xx-other," };
+    expect(offlineVoicesEnabled("kor-korean", testing)).to.equal(true);
+    expect(offlineVoicesEnabled("kor-korean", { NODE_ENV: "development" })).to.equal(false);
 
     for (const NODE_ENV of ["production", " Production "]) {
-      expect(offlineVoicesEnabled("en-asv", { ...testing, NODE_ENV }), NODE_ENV).to.equal(false);
+      expect(offlineVoicesEnabled("kor-korean", { ...testing, NODE_ENV }), NODE_ENV).to.equal(false);
     }
   });
 
@@ -101,7 +117,9 @@ describe("Offline voices rights switch", () => {
   });
 
   it("tells clients whether a translation offers offline voices", () => {
-    for (const translation of translations) expect(publicTranslation(translation)).to.include({ offlineVoices: false });
+    for (const translation of translations) {
+      expect(publicTranslation(translation), translation.id).to.include({ offlineVoices: translation.id !== "kor-korean" });
+    }
   });
 });
 
@@ -141,6 +159,8 @@ describe("ffmpeg transcoder", function () {
 describeDb("Offline voices", ({ db }) => {
   const genesis = (verse: number, chapter = 1) => ({ version: "en-asv", book: "genesis", chapter, verse });
   const enabled = (version: string) => version === "en-asv";
+  /** [userId] accepts the current recording agreement. */
+  const agree = (userId: string) => db().recordingAgreement.create({ data: { userId, version: RECORDING_AGREEMENT.version } });
 
   const setup = ({ transcode = fakeTranscoder() as Transcoder | null, rightsOn = enabled } = {}) => {
     const original = tempStorage();
@@ -242,6 +262,7 @@ describeDb("Offline voices", ({ db }) => {
     it("serves the compressed copy only for recordings that go into offline packs", async () => {
       const { voiceOvers } = setup();
       const ruth = await createUser(db());
+      await agree(ruth.id);
       const created = await voiceOvers.submit({ userId: ruth.id, ...genesis(1), audio: wav(2000) });
       const row = await db().voiceOver.findUniqueOrThrow({ where: { id: created.id } });
 
@@ -273,6 +294,7 @@ describeDb("Offline voices", ({ db }) => {
     it("lists a book's ready recordings in reading order, for any signed-in reader", async () => {
       const { voiceOvers, voices } = setup();
       const [a, b, c] = [await createUser(db(), "Ana"), await createUser(db(), null), await createUser(db())];
+      for (const u of [a, b, c]) await agree(u.id);
       const late = await voiceOvers.submit({ userId: a.id, ...genesis(3, 2), audio: wav(2000) });
       const early = await voiceOvers.submit({ userId: b.id, ...genesis(5, 1), audio: wav(4000) });
       await voiceOvers.submit({ userId: c.id, version: "en-asv", book: "exodus", chapter: 1, verse: 1, audio: wav(2000) });
@@ -305,6 +327,7 @@ describeDb("Offline voices", ({ db }) => {
       const { voiceOvers, voices } = setup();
       const failing = setup({ transcode: failingTranscoder });
       const users = await Promise.all([1, 2, 3, 4, 5].map(() => createUser(db())));
+      for (const u of users) await agree(u.id);
       const [active, flagged, review, removed] = await Promise.all(
         users.slice(0, 4).map((u, i) => voiceOvers.submit({ userId: u.id, ...genesis(i + 1), audio: wav(2000) })),
       );
@@ -321,11 +344,14 @@ describeDb("Offline voices", ({ db }) => {
 
     it("changes its revision when a recording joins or leaves, and not otherwise", async () => {
       const { voiceOvers, voices } = setup();
-      const first = await voiceOvers.submit({ userId: (await createUser(db())).id, ...genesis(1), audio: wav(2000) });
+      const [u1, u2] = [await createUser(db()), await createUser(db())];
+      await agree(u1.id);
+      await agree(u2.id);
+      const first = await voiceOvers.submit({ userId: u1.id, ...genesis(1), audio: wav(2000) });
       const one = (await voices.manifest("genesis", "en-asv")).revision;
       expect((await voices.manifest("genesis", "en-asv")).revision).to.equal(one);
 
-      await voiceOvers.submit({ userId: (await createUser(db())).id, ...genesis(2), audio: wav(2000) });
+      await voiceOvers.submit({ userId: u2.id, ...genesis(2), audio: wav(2000) });
       const two = (await voices.manifest("genesis", "en-asv")).revision;
       expect(two).to.not.equal(one);
 
@@ -339,11 +365,15 @@ describeDb("Offline voices", ({ db }) => {
       expect(error).to.include({ status: 409, code: "offline_voices_unavailable" });
     });
 
-    it("keeps every real translation switched off", async () => {
+    it("offers every real translation but Korean", async () => {
       const voices = createOfflineVoiceService({ db });
       for (const translation of translations) {
-        const error = await rejection(voices.manifest("genesis", translation.id));
-        expect(error.code, translation.id).to.equal("offline_voices_unavailable");
+        if (translation.id === "kor-korean") {
+          const error = await rejection(voices.manifest("genesis", translation.id));
+          expect(error.code, translation.id).to.equal("offline_voices_unavailable");
+        } else {
+          expect((await voices.manifest("genesis", translation.id)).items, translation.id).to.deep.equal([]);
+        }
       }
     });
 
@@ -360,6 +390,90 @@ describeDb("Offline voices", ({ db }) => {
       await voices.logFetch({ userId: owner.id, version: "en-asv", bookId: "genesis", items: 3 });
       const [entry] = await db().voiceManifestFetch.findMany();
       expect(entry).to.include({ userId: owner.id, version: "en-asv", bookId: "genesis", items: 3 });
+    });
+  });
+
+  describe("recording agreement", () => {
+    it("shows the current agreement, not yet accepted, then accepted", async () => {
+      const { voiceOvers } = setup();
+      const reader = await createUser(db());
+
+      const before = await voiceOvers.agreement(reader.id);
+      expect(before).to.include({ version: RECORDING_AGREEMENT.version, draft: true, accepted: false, acceptedAt: null });
+      expect(before.body.length).to.be.greaterThan(0);
+
+      const after = await voiceOvers.acceptAgreement(reader.id, RECORDING_AGREEMENT.version);
+      expect(after.accepted).to.equal(true);
+      expect(after.acceptedAt).to.be.a("string");
+      expect(await db().recordingAgreement.count({ where: { userId: reader.id } })).to.equal(1);
+
+      // Accepting twice keeps one record.
+      await voiceOvers.acceptAgreement(reader.id, RECORDING_AGREEMENT.version);
+      expect(await db().recordingAgreement.count({ where: { userId: reader.id } })).to.equal(1);
+    });
+
+    it("refuses acceptance of any version but the current one", async () => {
+      const { voiceOvers } = setup();
+      const reader = await createUser(db());
+      try {
+        await voiceOvers.acceptAgreement(reader.id, "an-older-version");
+      } catch (error) {
+        expect(error).to.be.instanceOf(VoiceOverError);
+        expect(error).to.include({ status: 409, code: "agreement_outdated" });
+        expect(await db().recordingAgreement.count()).to.equal(0);
+        return;
+      }
+      throw new Error("expected the old version to be refused");
+    });
+
+    it("leaves recordings out of offline downloads until their reader agrees, and keeps them streaming", async () => {
+      const { voiceOvers, voices } = setup();
+      const [agreed, notYet] = [await createUser(db()), await createUser(db())];
+      await voiceOvers.acceptAgreement(agreed.id, RECORDING_AGREEMENT.version);
+      const kept = await voiceOvers.submit({ userId: agreed.id, ...genesis(1), audio: wav(2000) });
+      const waiting = await voiceOvers.submit({ userId: notYet.id, ...genesis(2), audio: wav(2000) });
+
+      expect((await voices.manifest("genesis", "en-asv")).items.map(i => i.id)).to.deep.equal([kept.id]);
+      expect(await voiceOvers.audio(waiting.id, "offline")).to.equal(null);
+      expect(await voiceOvers.audio(waiting.id)).to.not.equal(null);
+      expect((await voiceOvers.listChapter({ version: "en-asv", book: "genesis", chapter: 1 })).map(v => v.id)).to.have.members([kept.id, waiting.id]);
+
+      // Agreeing later brings in the recordings already made.
+      await voiceOvers.acceptAgreement(notYet.id, RECORDING_AGREEMENT.version);
+      expect((await voices.manifest("genesis", "en-asv")).items.map(i => i.id)).to.deep.equal([kept.id, waiting.id]);
+      expect(await voiceOvers.audio(waiting.id, "offline")).to.not.equal(null);
+    });
+
+    it("takes a reader's recordings out of offline downloads when they withdraw, and back when they agree again", async () => {
+      const { voiceOvers, voices } = setup();
+      const reader = await createUser(db());
+      await voiceOvers.acceptAgreement(reader.id, RECORDING_AGREEMENT.version);
+      const created = await voiceOvers.submit({ userId: reader.id, ...genesis(1), audio: wav(2000) });
+      const one = (await voices.manifest("genesis", "en-asv")).revision;
+
+      const withdrawn = await voiceOvers.withdrawAgreement(reader.id);
+      expect(withdrawn).to.include({ accepted: false, acceptedAt: null });
+      const after = await voices.manifest("genesis", "en-asv");
+      expect(after.items).to.deep.equal([]);
+      expect(after.revision).to.not.equal(one);
+      expect(await voiceOvers.audio(created.id, "offline")).to.equal(null);
+      expect(await voiceOvers.audio(created.id)).to.not.equal(null);
+      // The record of what was agreed stays.
+      expect(await db().recordingAgreement.count({ where: { userId: reader.id, withdrawnAt: { not: null } } })).to.equal(1);
+
+      await voiceOvers.acceptAgreement(reader.id, RECORDING_AGREEMENT.version);
+      expect((await voices.manifest("genesis", "en-asv")).items.map(i => i.id)).to.deep.equal([created.id]);
+    });
+
+    it("counts only acceptances of the current version", async () => {
+      const reader = await createUser(db());
+      await db().recordingAgreement.create({ data: { userId: reader.id, version: "an-older-version" } });
+      const { voiceOvers, voices } = setup();
+      const created = await voiceOvers.submit({ userId: reader.id, ...genesis(1), audio: wav(2000) });
+
+      expect((await voiceOvers.agreement(reader.id)).accepted).to.equal(false);
+      expect((await voices.manifest("genesis", "en-asv")).items).to.deep.equal([]);
+      expect(await voiceOvers.audio(created.id, "offline")).to.equal(null);
     });
   });
 });
@@ -463,5 +577,41 @@ describe("Offline voice routes", () => {
   it("answers 404 when there is no offline copy to serve", async () => {
     const voiceOvers = { audio: async () => null };
     await request(app({ voiceOvers })).get("/api/v1/voice-overs/0b3c3f0e-8f5a-4d8f-9a55-2f6f0e0b8f11/audio?variant=offline").expect(404);
+  });
+
+  it("shows, accepts and withdraws the recording agreement for the signed-in reader", async () => {
+    const calls: unknown[][] = [];
+    const view = { version: "v1", draft: true, title: "t", body: ["b"], accepted: false, acceptedAt: null };
+    const voiceOvers = {
+      agreement: async (...args: unknown[]) => (calls.push(["agreement", ...args]), view),
+      acceptAgreement: async (...args: unknown[]) => (calls.push(["accept", ...args]), { ...view, accepted: true }),
+      withdrawAgreement: async (...args: unknown[]) => (calls.push(["withdraw", ...args]), view),
+    };
+    const a = app({ voiceOvers });
+    await request(a).get("/api/v1/voice-overs/agreement").expect(401);
+    await request(a).post("/api/v1/voice-overs/agreement").send({ version: "v1" }).expect(401);
+
+    const shown = await request(a).get("/api/v1/voice-overs/agreement").set("Authorization", token).expect(200);
+    expect(shown.body.message).to.deep.equal(view);
+    expect(shown.headers["cache-control"]).to.equal("no-store");
+    const accepted = await request(a).post("/api/v1/voice-overs/agreement").set("Authorization", token).send({ version: "v1" }).expect(200);
+    expect(accepted.body.message.accepted).to.equal(true);
+    await request(a).post("/api/v1/voice-overs/agreement").set("Authorization", token).send({}).expect(400);
+    await request(a).delete("/api/v1/voice-overs/agreement").set("Authorization", token).expect(200);
+    expect(calls).to.deep.equal([
+      ["agreement", ALICE],
+      ["accept", ALICE, "v1"],
+      ["withdraw", ALICE],
+    ]);
+  });
+
+  it("answers 409 with its code when the app sends an old agreement version", async () => {
+    const voiceOvers = {
+      acceptAgreement: async () => {
+        throw new VoiceOverError(409, "agreement_outdated", "The recording agreement has changed. Read the new one and agree again.");
+      },
+    };
+    const res = await request(app({ voiceOvers })).post("/api/v1/voice-overs/agreement").set("Authorization", token).send({ version: "old" }).expect(409);
+    expect(res.body.code).to.equal("agreement_outdated");
   });
 });
