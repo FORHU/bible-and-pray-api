@@ -11,7 +11,12 @@
  *
  * Safe to run again: rows are keyed by revision, version, book and chapter, and existing rows are
  * skipped. Changed text gets a new revision, so it is written as new rows and the old ones stay
- * until removed. Runs against DATABASE_URL; staging first.
+ * until removed. It only ever adds rows for seeded translations; it never changes or deletes
+ * anything else. Runs against DATABASE_URL.
+ *
+ * The dev deploy (.github/workflows/deploy-dev.yml) runs the built copy after the migrations and
+ * before the new container starts: `node dist/scripts/seed-bible.js`. If it fails, the deploy
+ * stops there and the running API is left as it was.
  */
 import path from "path";
 import { allTranslations } from "../models/bible.model";
@@ -67,4 +72,8 @@ async function main() {
   }
 }
 
-void main();
+main().catch(error => {
+  // A plain message and a nonzero exit, so a deploy that runs this stops before the new API starts.
+  console.error(`Seeding the Bible translations failed: ${(error as Error)?.message ?? error}`);
+  process.exitCode = 1;
+});

@@ -224,6 +224,9 @@ jobs:
           set -euo pipefail
           IMAGE="${REGISTRY}/${{ env.ECR_REPOSITORY }}:${TAG}"
 
+          # The seeder runs after the migrations and before the old container is removed: it only
+          # adds rows for seeded translations and is safe to repeat, and if it fails, set -e stops
+          # the deploy here and the running API stays up on the previous image.
           COMMANDS=(
             "set -euo pipefail"
             "mkdir -p ${{ env.STORAGE_DIR }}/audio"
@@ -235,6 +238,8 @@ jobs:
             "docker image prune -af || true"
             "docker pull --platform linux/arm64 ${IMAGE}"
             "docker run --rm --platform linux/arm64 --network ${{ env.NETWORK }} --env-file ${{ env.MERGED_ENV }} --entrypoint npx ${IMAGE} prisma migrate deploy"
+            "echo '== Seeding our own Bible translations (prisma/seed/bible) =='"
+            "docker run --rm --platform linux/arm64 --network ${{ env.NETWORK }} --env-file ${{ env.MERGED_ENV }} --entrypoint node ${IMAGE} dist/scripts/seed-bible.js"
             "docker rm -f ${{ env.CONTAINER }} 2>/dev/null || true"
             "docker run -d --name ${{ env.CONTAINER }} --restart unless-stopped --platform linux/arm64 --network ${{ env.NETWORK }} --env-file ${{ env.MERGED_ENV }} -v ${{ env.STORAGE_DIR }}:/app/storage -p 127.0.0.1:${{ env.HOST_PORT }}:${{ env.APP_PORT }} ${IMAGE}"
           )
