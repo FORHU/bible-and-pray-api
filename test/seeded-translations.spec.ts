@@ -32,7 +32,7 @@ function appWith(read = echo, seeded = async (_ref: ChapterRef): Promise<Verse[]
 }
 
 describe("Seeded translations", () => {
-  it("are English, Korean and Taglish translations we seed ourselves, with the 66 books", () => {
+  it("are English, Korean and Tagalog translations we seed ourselves, with the 66 books", () => {
     expect(seededTranslations.map(t => [t.id, t.languageCode, t.source])).to.deep.equal([
       ["en-draft", "en", "seeded"],
       ["ko-draft", "ko", "seeded"],
@@ -51,7 +51,7 @@ describe("Seeded translations", () => {
     expect(seededOverrides).to.deep.equal({ "en-asv": "en-draft", "kor-korean": "ko-draft" });
     expect(overrideSources.map(t => t.id)).to.deep.equal(["en-draft", "ko-draft"]);
     for (const id of ["en-draft", "ko-draft"]) expect(findTranslation(id)).to.equal(undefined);
-    // Tagalog has no published translation, so the Taglish one is listed under it.
+    // Tagalog has no published translation, so our own one is listed under it.
     expect(translations.filter(t => t.language === "Tagalog").map(t => t.id)).to.deep.equal(["tl-draft"]);
     expect(findTranslationBook("tl-draft", "job")).to.include({ id: "job", chapters: 42 });
   });
@@ -126,7 +126,7 @@ describe("Seeded translations", () => {
     return { read, rows, saved, fetched, koreanRead };
   }
 
-  it("fall back to a published translation: English and Taglish to en-asv, Korean to kor-korean", () => {
+  it("fall back to a published translation: English and Tagalog to en-asv, Korean to kor-korean", () => {
     expect(seededTranslations.map(t => [t.id, t.fallback])).to.deep.equal([
       ["en-draft", "en-asv"],
       ["ko-draft", "kor-korean"],

@@ -323,12 +323,12 @@ checks every file and prints the right revision when it differs, and `yarn trans
 itself after the migrations (`node dist/scripts/seed-bible.js`); if it fails, the deploy stops and the running API stays as it was. A chapter that was not seeded
 yet is served from the translation's `fallback`, a published translation read the usual way: its saved rows first,
 otherwise the provider, and what the provider sends is saved under the fallback's own id (never under the seeded
-id). The drafts fall back to `en-asv` (English and Taglish; the app has no Tagalog translation) and `kor-korean`
+id). The drafts fall back to `en-asv` (English and our Tagalog; the app has no other Tagalog translation) and `kor-korean`
 (Korean). A seeded translation with no `fallback` answers 404 ("not translated yet") for such a chapter. Our English and Korean text (`en-draft`, `ko-draft`,
 listed in `src/models/translations/override-sources.ts`; not in `/versions` and not routable on their own) is served inside
 `en-asv` and `kor-korean` instead (`src/models/translations/seeded-overrides.ts`, since 2026-12-20): a chapter we have
 seeded replaces that translation's text, every other chapter is its own, and its credit line says some chapters are
-our own translation. Readers see one English and one Korean entry. The Taglish text (`tl-draft`) is listed under
+our own translation. Readers see one English and one Korean entry. Our Tagalog text (`tl-draft`, Filipino since 2026-12-20, following the BibleNpray translation prompts) is listed under
 Tagalog, where the app has no other translation. They hold Job 28 and 41 and Romans 8 for now. Offline voices are
 off for `tl-draft` until its release licence is settled; recordings already made on an overridden chapter were read
 from the old text.
