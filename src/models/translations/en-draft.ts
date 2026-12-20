@@ -13,7 +13,7 @@ export default defineTranslation(
     revision: "ded05d2bf94d",
     name: "English draft translation",
     abbreviation: "EN-DRAFT",
-    language: "English",
+    language: "English (draft)",
     languageCode: "en",
     textDirection: "ltr",
     source: "seeded",

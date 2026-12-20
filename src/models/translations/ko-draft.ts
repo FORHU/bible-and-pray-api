@@ -82,7 +82,7 @@ export default defineTranslation(
     revision: "32ec0cf97001",
     name: "한국어 초안 번역",
     abbreviation: "KO-DRAFT",
-    language: "한국어",
+    language: "한국어 (초안)",
     languageCode: "ko",
     textDirection: "ltr",
     source: "seeded",

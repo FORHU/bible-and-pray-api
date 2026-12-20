@@ -38,8 +38,14 @@ describe("Seeded translations", () => {
       ["ko-draft", "ko", "seeded", undefined],
       ["tl-draft", "tl", "seeded", undefined],
     ]);
-    // Listed under the languages the app already knows: Taglish is shown as Tagalog, the app's name for tl.
-    expect(seededTranslations.map(t => t.language)).to.deep.equal(["English", "한국어", "Tagalog"]);
+    // The app picks a Bible by language and opens its first translation, so the English and Korean
+    // drafts carry their own language entry next to ASV and KRV; Taglish is shown as Tagalog, the
+    // app's name for tl, where it is the only translation.
+    expect(seededTranslations.map(t => t.language)).to.deep.equal(["English (draft)", "한국어 (초안)", "Tagalog"]);
+    const languages = translations.map(t => t.language);
+    for (const translation of seededTranslations) {
+      expect(languages.filter(language => language === translation.language), translation.id).to.have.length(1);
+    }
     for (const translation of seededTranslations) {
       expect(translation.books.map(book => book.id)).to.deep.equal(canonicalBooks.map(book => book.id));
       expect(translation.books.every(book => book.name.trim() !== "")).to.equal(true);

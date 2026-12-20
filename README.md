@@ -329,7 +329,9 @@ id). The drafts fall back to `en-asv` (English and Taglish; the app has no Tagal
 nothing caches it, and voice-overs, circles, reading history and offline downloads do not know it. None is a draft
 now: the English, Korean and Taglish translations we seed (`en-draft`, `ko-draft`, `tl-draft`) are offered to every
 reader in `/versions` (since 2026-12-20). They hold Job 28 and 41 and Romans 8 for now; every other chapter comes from
-their fallback. Offline voices are off for them until their release licence is settled.
+their fallback. Offline voices are off for them until their release licence is settled. The app picks a Bible by
+language and opens that language's first translation, so the English and Korean drafts carry their own language
+names ("English (draft)", "한국어 (초안)") and show as separate entries; the Taglish one is listed as Tagalog.
 
 | Method | Path (under `/api`) | Auth | What it does |
 | ------ | ------------------- | ---- | ------------ |
