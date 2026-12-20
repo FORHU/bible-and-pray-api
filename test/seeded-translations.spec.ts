@@ -1,17 +1,15 @@
 import "../src/utils/node-buffer-compat";
 import { expect } from "chai";
-import express, { Request } from "express";
-import jwt from "jsonwebtoken";
+import express from "express";
 import { describe, it } from "mocha";
 import request from "supertest";
-import { createDraftAccess } from "../src/middleware/draft-access";
 import {
   canonicalBooks,
   ChapterRef,
-  draftTranslations,
   findAnyTranslation,
   findTranslation,
   findTranslationBook,
+  overrideSources,
   publicTranslation,
   ScriptureError,
   translations,
@@ -29,16 +27,16 @@ const echo = async (ref: ChapterRef): Promise<Verse[]> => [{ verse: 1, text: `${
 
 function appWith(read = echo, seeded = async (_ref: ChapterRef): Promise<Verse[] | null> => null) {
   const app = express();
-  app.use("/api/v1/bible", createBibleRouter(read, async () => new Map(), undefined, async () => false, seeded));
+  app.use("/api/v1/bible", createBibleRouter(read, async () => new Map(), undefined, seeded));
   return app;
 }
 
 describe("Seeded translations", () => {
   it("are English, Korean and Taglish translations we seed ourselves, with the 66 books", () => {
-    expect(seededTranslations.map(t => [t.id, t.languageCode, t.source, t.status])).to.deep.equal([
-      ["en-draft", "en", "seeded", "draft"],
-      ["ko-draft", "ko", "seeded", "draft"],
-      ["tl-draft", "tl", "seeded", undefined],
+    expect(seededTranslations.map(t => [t.id, t.languageCode, t.source])).to.deep.equal([
+      ["en-draft", "en", "seeded"],
+      ["ko-draft", "ko", "seeded"],
+      ["tl-draft", "tl", "seeded"],
     ]);
     for (const translation of seededTranslations) {
       expect(translation.books.map(book => book.id)).to.deep.equal(canonicalBooks.map(book => book.id));
@@ -51,7 +49,7 @@ describe("Seeded translations", () => {
   it("reach readers inside English and Korean, and as Tagalog's own entry", () => {
     // Our English and Korean text overrides ASV and KRV; they are not listed on their own.
     expect(seededOverrides).to.deep.equal({ "en-asv": "en-draft", "kor-korean": "ko-draft" });
-    expect(draftTranslations.map(t => t.id)).to.deep.equal(["en-draft", "ko-draft"]);
+    expect(overrideSources.map(t => t.id)).to.deep.equal(["en-draft", "ko-draft"]);
     for (const id of ["en-draft", "ko-draft"]) expect(findTranslation(id)).to.equal(undefined);
     // Tagalog has no published translation, so the Taglish one is listed under it.
     expect(translations.filter(t => t.language === "Tagalog").map(t => t.id)).to.deep.equal(["tl-draft"]);
@@ -217,25 +215,5 @@ describe("Seeded translations", () => {
       expect(error).to.be.instanceOf(ScriptureError);
       expect((error as ScriptureError).status).to.equal(404);
     }
-  });
-});
-
-describe("Draft access", () => {
-  const token = (sub: string) => `Bearer ${jwt.sign({ sub }, process.env.ACCESS_TOKEN_SECRET as string)}`;
-  const access = createDraftAccess(async id => (id === "admin-id" ? ["admin"] : id === "mod-id" ? ["moderator"] : []));
-  const req = (authorization?: string) => ({ headers: authorization ? { authorization } : {} }) as unknown as Request;
-
-  it("lets admins and moderators see drafts", async () => {
-    expect(await access(req(token("admin-id")))).to.equal(true);
-    expect(await access(req(token("mod-id")))).to.equal(true);
-  });
-
-  it("treats readers, anonymous requests and bad or expired tokens as readers, never as errors", async () => {
-    expect(await access(req(token("reader-id")))).to.equal(false);
-    expect(await access(req())).to.equal(false);
-    expect(await access(req("Bearer not-a-token"))).to.equal(false);
-    expect(await access(req("Basic abc"))).to.equal(false);
-    const expired = jwt.sign({ sub: "admin-id", exp: Math.floor(Date.now() / 1000) - 60 }, process.env.ACCESS_TOKEN_SECRET as string);
-    expect(await access(req(`Bearer ${expired}`))).to.equal(false);
   });
 });
