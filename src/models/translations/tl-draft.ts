@@ -2,7 +2,7 @@ import { canonicalBooks } from "../canon";
 import { BookRow, defineTranslation } from "./define";
 
 /**
- * Draft Taglish translation, translated by AI from the Hebrew (Westminster Leningrad Codex)
+ * Draft Tagalog (Filipino) translation, translated by AI from the Hebrew (Westminster Leningrad Codex)
  * and Greek (Nestle 1904) and not yet reviewed. Its text is seeded from
  * `prisma/seed/bible/<book>/<chapter>.tl-draft.json` by `yarn translation:seed`; `revision` must
  * match those files (the seeder and test/bible-seed.spec.ts check it). Offered to every reader (Joel, 2026-12-20).
@@ -79,8 +79,8 @@ const names = [
 export default defineTranslation(
   {
     id: "tl-draft",
-    revision: "b9b6d20eb4bb",
-    name: "Taglish draft translation",
+    revision: "77f4b692566c",
+    name: "Tagalog draft translation",
     abbreviation: "TL-DRAFT",
     language: "Tagalog",
     languageCode: "tl",

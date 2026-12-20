@@ -14,7 +14,7 @@ function appWith() {
 describe("Bible translations", () => {
   it("lists English (the default) first, then the other translations by English language name", async () => {
     const res = await request(appWith()).get("/api/v1/bible/versions").expect(200);
-    // Admitted texts with all 66 books, then our own Taglish translation under Tagalog.
+    // Admitted texts with all 66 books, then our own Tagalog translation under Tagalog.
     expect(res.body.map((v: { id: string }) => v.id)).to.deep.equal([
       "en-asv", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "kor-korean", "sr-Latn-srp1865", "es-bes", "tl-draft",
     ]);
