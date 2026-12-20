@@ -1,14 +1,30 @@
-import express, { Request, Response } from "express";
-import { findTranslation, findTranslationBook, publicBook, publicTranslation, ScriptureError, translations, canonicalBooks, totalVerses } from "../models/bible.model";
+import express, { NextFunction, Request, Response } from "express";
+import {
+  draftTranslations,
+  findAnyTranslation,
+  findAnyTranslationBook,
+  findTranslation,
+  isDraft,
+  publicBook,
+  publicTranslation,
+  ScriptureError,
+  translations,
+  canonicalBooks,
+  totalVerses,
+} from "../models/bible.model";
+import { CanSeeDrafts, canSeeDrafts as defaultCanSeeDrafts } from "../middleware/draft-access";
 import { getPrisma } from "../utils/prisma";
 import { handle } from "../utils/http.util";
 import { readChapter } from "../services/bible.service";
 import koreanTranslation from "../models/translations/kor-korean";
 import { koreanBibleService } from "../services/korean-bible.service";
 
-/** Scripture at the pinned revision never changes, so browsers may keep it for a day. */
+/**
+ * Scripture at the pinned revision never changes, so browsers may keep it for a day. A draft is
+ * staff-only and its text still changes, so nothing may keep it.
+ */
 function send(res: Response, body: unknown, cacheControl = "public, max-age=86400") {
-  return res.set("Cache-Control", cacheControl).json(body);
+  return res.set("Cache-Control", res.locals.draft === true ? "private, no-store" : cacheControl).json(body);
 }
 
 function numberParam(value: string) {
@@ -42,21 +58,40 @@ async function voicedByVersion() {
   return new Map(counts.map(row => [row.version, row._count._all]));
 }
 
-export function createBibleRouter(read = readChapter, progress = voicedByVersion, korean = koreanBibleService) {
+export function createBibleRouter(
+  read = readChapter,
+  progress = voicedByVersion,
+  korean = koreanBibleService,
+  canSeeDrafts: CanSeeDrafts = defaultCanSeeDrafts,
+) {
   const router = express.Router();
   // The list grows when a translation is admitted: browsers check it each time (304 via the ETag).
   const catalogue = translations.map(publicTranslation);
+  // Drafts follow the published list, and only staff are sent them.
+  const withDrafts = [...catalogue, ...draftTranslations.map(publicTranslation)];
   router.get("/versions", handle(async (req: Request, res) => {
-    if (req.query.includeProgress !== "true") return send(res, catalogue, "no-cache");
+    const staff = draftTranslations.length > 0 && await canSeeDrafts(req);
+    const list = staff ? withDrafts : catalogue;
+    // A staff answer differs from a reader's, so no shared cache may keep it.
+    const cacheControl = staff ? "private, no-cache" : "no-cache";
+    if (req.query.includeProgress !== "true") return send(res, list, cacheControl);
     const counts = await progress();
-    return send(res, catalogue.map(version => ({ ...version, totalVerses, voicedVerses: counts.get(version.id) ?? 0 })), "no-cache");
+    return send(res, list.map(version => ({ ...version, totalVerses, voicedVerses: counts.get(version.id) ?? 0 })), cacheControl);
   }));
-  router.param("version", (_, res, next, value) => {
+  router.param("version", (req: Request, res: Response, next: NextFunction, value: string) => {
     if (findTranslation(value)) return next();
-    res.status(404).json({ message: "Version not found." });
+    const draft = findAnyTranslation(value);
+    if (!draft || !isDraft(draft)) return void res.status(404).json({ message: "Version not found." });
+    canSeeDrafts(req)
+      .then(staff => {
+        if (!staff) return void res.status(404).json({ message: "Version not found." });
+        res.locals.draft = true;
+        next();
+      })
+      .catch(next);
   });
   router.get("/:version/books", async (req, res) => {
-    const translation = findTranslation(req.params.version)!;
+    const translation = findAnyTranslation(req.params.version)!;
     if (translation.id !== koreanTranslation.id) {
       return send(res, translation.books.map(publicBook));
     }
@@ -79,7 +114,7 @@ export function createBibleRouter(read = readChapter, progress = voicedByVersion
       const { version, book } = req.params;
       const chapter = numberParam(req.params.chapter);
       const verse = req.params.verse === undefined ? undefined : numberParam(req.params.verse);
-      const entry = findTranslationBook(version, book);
+      const entry = findAnyTranslationBook(version, book);
       if (!entry || chapter > entry.chapters) throw new ScriptureError(404, "Book or chapter not found.");
 
       const ref = { version, book, chapter };

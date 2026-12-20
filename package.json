@@ -24,6 +24,7 @@
     "translation:occb-traditional:admit": "ts-node --files src/scripts/admit-occb-traditional.ts",
     "translation:korean": "ts-node --files src/scripts/import-korean.ts",
     "translation:korean:provision": "ts-node --files src/scripts/provision-korean.ts",
+    "translation:seed": "ts-node --files src/scripts/seed-bible.ts",
     "voices:offline:backfill": "ts-node --files src/scripts/backfill-offline-voices.ts"
   },
   "dependencies": {
