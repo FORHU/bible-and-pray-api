@@ -29,7 +29,12 @@ name: Deploy Dev
 #      the sign-in line, including the AWS identity to grant.
 #      A `dev` environment secret FIREBASE_SERVICE_ACCOUNT (service account JSON) still works
 #      and wins when it is a real key.
-#   5. HOST_PORT is allocated per project and must not change; see
+#   5. Voice recordings go to S3 when the `dev` environment variable AUDIO_S3_BUCKET names a
+#      bucket in ap-southeast-1; unset, they stay on this host's disk (STORAGE_DIR below). The
+#      API uses this host's AWS identity (the instance role, as for Firebase), so that role needs
+#      s3:PutObject, s3:GetObject and s3:DeleteObject on arn:aws:s3:::<bucket>/verse-recordings/*.
+#      Recordings already on disk keep playing from it after the switch.
+#   6. HOST_PORT is allocated per project and must not change; see
 #      /etc/caddy/sites/00-PORTS.md on the box. APP_PORT must match PORT in src/config.ts.
 
 on:
@@ -60,9 +65,9 @@ env:
   ENV_PARAM: /forhu-dev/bible-and-pray-api/env
   SHARED_ENV: /opt/forhu-dev/credentials/bible-and-pray.env
   MERGED_ENV: /opt/forhu-dev/bible-and-pray-api.env
-  # Voice-over uploads. src/services/audio-storage.service.ts writes them to the local
-  # filesystem, so without a host directory behind it every redeploy discards the audio and
-  # leaves VoiceOver rows pointing at keys that no longer resolve.
+  # Voice-over uploads when AUDIO_S3_BUCKET is unset, and every recording made before it was
+  # set. They are written to the local filesystem, so without a host directory behind it every
+  # redeploy discards the audio and leaves VoiceOver rows pointing at keys that no longer resolve.
   STORAGE_DIR: /opt/forhu-dev/bible-and-pray-storage
 
 jobs:
@@ -155,6 +160,9 @@ jobs:
           # environment's variable says false. Honoured only with FORHU_DEV_SERVER=true, like above.
           OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT: ${{ vars.OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT || 'true' }}
           TZ: ${{ vars.TZ }}
+          # Private S3 bucket for voice and prayer recordings (see the header). Unset keeps them
+          # on this host's disk, as before.
+          AUDIO_S3_BUCKET: ${{ vars.AUDIO_S3_BUCKET }}
         run: |
           set -euo pipefail
           umask 077
@@ -191,7 +199,7 @@ jobs:
                    VOICE_OVER_FLAG_THRESHOLD OFFLINE_VOICES_TEST_TRANSLATIONS \
                    OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT TZ \
                    FIREBASE_PROJECT_ID FIREBASE_WORKLOAD_IDENTITY_PROVIDER \
-                   FIREBASE_SERVICE_ACCOUNT_EMAIL; do
+                   FIREBASE_SERVICE_ACCOUNT_EMAIL AUDIO_S3_BUCKET; do
             v="${!k:-}"
             if [ -n "$v" ]; then printf '%s=%s\n' "$k" "$v" >> env.tmp; fi
           done
@@ -204,6 +212,12 @@ jobs:
               exit 1
             }
           done
+
+          if grep -q '^AUDIO_S3_BUCKET=' env.tmp; then
+            echo "::notice::Voice recordings go to S3 bucket ${AUDIO_S3_BUCKET}."
+          else
+            echo "::notice::AUDIO_S3_BUCKET is not set on the dev environment, so voice recordings stay on the host's disk."
+          fi
 
           echo "::notice::wrote $(grep -c . env.tmp) env keys"
 

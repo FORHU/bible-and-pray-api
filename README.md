@@ -155,7 +155,7 @@ Copy-Item .env.example .env
 - `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` — Redis connection.
 - `MAILER_*` — SMTP transport settings.
 - `AUDIO_STORAGE_DIR` — directory for local verse recordings. Default `storage/audio` (git-ignored).
-- `AUDIO_S3_BUCKET` — set this and `AWS_REGION` in the API environment to store new verse recordings in a private S3 bucket. Restart the API after changing these settings. Each uploaded file gets a `verse-recordings/<uuid>.wav` or `.m4a` object key, saved alongside its verse and contributor in PostgreSQL. Keep the bucket configured for playback.
+- `AUDIO_S3_BUCKET` — set this and `AWS_REGION` in the API environment to store new verse recordings in a private S3 bucket. On the dev server, set the `dev` environment variable `AUDIO_S3_BUCKET` in GitHub; the dev deploy passes it on (and already sets `AWS_REGION`), and leaving it unset keeps recordings on the host's disk. Restart the API after changing these settings. Each uploaded file gets a `verse-recordings/<uuid>.wav` or `.m4a` object key, saved alongside its verse and contributor in PostgreSQL. Keep the bucket configured for playback.
 
 The API uses the AWS SDK credential chain. Use an AWS profile locally or a workload role in deployment. Give that identity `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on `arn:aws:s3:::YOUR-BUCKET/verse-recordings/*`.
 
