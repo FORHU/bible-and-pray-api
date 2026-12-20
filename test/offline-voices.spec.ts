@@ -383,10 +383,10 @@ describeDb("Offline voices", ({ db }) => {
       expect(error).to.include({ status: 409, code: "offline_voices_unavailable" });
     });
 
-    it("offers every real translation but Korean", async () => {
+    it("offers every real translation but Korean and our own seeded ones", async () => {
       const voices = createOfflineVoiceService({ db });
       for (const translation of translations) {
-        if (translation.id === "kor-korean") {
+        if (translation.id === "kor-korean" || translation.source === "seeded") {
           const error = await rejection(voices.manifest("genesis", translation.id));
           expect(error.code, translation.id).to.equal("offline_voices_unavailable");
         } else {
