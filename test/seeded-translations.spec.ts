@@ -38,6 +38,8 @@ describe("Seeded translations", () => {
       ["ko-draft", "ko", "seeded", undefined],
       ["tl-draft", "tl", "seeded", undefined],
     ]);
+    // Listed under the languages the app already knows: Taglish is shown as Tagalog, the app's name for tl.
+    expect(seededTranslations.map(t => t.language)).to.deep.equal(["English", "한국어", "Tagalog"]);
     for (const translation of seededTranslations) {
       expect(translation.books.map(book => book.id)).to.deep.equal(canonicalBooks.map(book => book.id));
       expect(translation.books.every(book => book.name.trim() !== "")).to.equal(true);

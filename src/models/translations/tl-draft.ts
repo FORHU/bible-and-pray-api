@@ -82,7 +82,7 @@ export default defineTranslation(
     revision: "b9b6d20eb4bb",
     name: "Taglish draft translation",
     abbreviation: "TL-DRAFT",
-    language: "Taglish",
+    language: "Tagalog",
     languageCode: "tl",
     textDirection: "ltr",
     source: "seeded",
