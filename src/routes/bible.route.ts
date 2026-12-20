@@ -7,6 +7,7 @@ import {
   isDraft,
   isSeeded,
   publicBook,
+  seededOverrideOf,
   publicTranslation,
   ScriptureError,
   translations,
@@ -16,7 +17,7 @@ import {
 import { CanSeeDrafts, canSeeDrafts as defaultCanSeeDrafts } from "../middleware/draft-access";
 import { getPrisma } from "../utils/prisma";
 import { handle } from "../utils/http.util";
-import { readChapter } from "../services/bible.service";
+import { readChapter, readSeededOverride } from "../services/bible.service";
 import koreanTranslation from "../models/translations/kor-korean";
 import { koreanBibleService } from "../services/korean-bible.service";
 
@@ -68,6 +69,7 @@ export function createBibleRouter(
   progress = voicedByVersion,
   korean = koreanBibleService,
   canSeeDrafts: CanSeeDrafts = defaultCanSeeDrafts,
+  seeded = readSeededOverride,
 ) {
   const router = express.Router();
   // The list grows when a translation is admitted: browsers check it each time (304 via the ETag).
@@ -127,14 +129,19 @@ export function createBibleRouter(
       if (!entry || chapter > entry.chapters) throw new ScriptureError(404, "Book or chapter not found.");
 
       const ref = { version, book, chapter };
-      if (version === koreanTranslation.id) {
+      // An overridden translation's chapters change as chapters are seeded, so browsers check them each time.
+      if (seededOverrideOf(version)) res.locals.seeded = true;
+      // Our seeded text overrides the translation's own text wherever we have the chapter. `read`
+      // does this itself; Korean is read from its provisioned source here, so it is checked here.
+      const overridden = version === koreanTranslation.id ? await seeded(ref) : null;
+      if (overridden === null && version === koreanTranslation.id) {
         const koreanChapter = await korean.chapter(book, chapter);
         if (verse === undefined) return send(res, { ...ref, ...koreanChapter });
         const found = koreanChapter.verses.find(item => item.verse === verse);
         if (!found) throw new ScriptureError(404, "Verse not found in Korean source numbering.");
         return send(res, { ...ref, referenceSystem: "source", sourceRevision: koreanChapter.sourceRevision, ...found });
       }
-      const verses = await read(ref);
+      const verses = overridden ?? await read(ref);
       if (verse === undefined) return send(res, { ...ref, verses });
       const found = verses.find(item => item.verse === verse);
       if (!found) throw new ScriptureError(404, "Verse not found.");
