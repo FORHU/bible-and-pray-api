@@ -1,11 +1,12 @@
 import type { CanonicalBook } from "./canon";
 import { translations } from "./translations";
-import { draftTranslations } from "./translations/drafts";
+import { overrideSources } from "./translations/override-sources";
 import { offlineVoicesEnabled } from "./translations/offline-voices-rights";
+import { seededOverrideCredit, seededOverrides } from "./translations/seeded-overrides";
 
 export { canonicalBooks, findCanonicalBook, totalVerses } from "./canon";
 export type { CanonicalBook } from "./canon";
-export { translations, draftTranslations };
+export { translations, overrideSources };
 export { offlineVoicesEnabled };
 
 /** The wldeh/bible-api commit every chapter is read from. Immutable, so chapters are cached for good. */
@@ -20,9 +21,6 @@ export type TranslationBook = CanonicalBook & { folder: string };
  * `prisma/seed/bible/`; a chapter that was not seeded yet is read from its `fallback` translation.
  */
 export type TextSource = "provider" | "seeded";
-
-/** "draft": hidden from readers; only staff (admin, moderator) can list and read it. */
-export type TranslationStatus = "draft" | "published";
 
 /** Which way a translation's text runs. */
 export type TextDirection = "ltr" | "rtl";
@@ -44,8 +42,6 @@ export type Translation = {
   merged?: string[];
   /** Where the text comes from; "provider" when absent. */
   source?: TextSource;
-  /** "published" when absent. */
-  status?: TranslationStatus;
   /**
    * Seeded translations only: the published translation whose text is served for a chapter that
    * was not seeded yet. It is read as that translation always is (its saved rows first, otherwise
@@ -59,32 +55,32 @@ export type Translation = {
 export const defaultTranslation = translations[0];
 
 /**
- * Published translations only. Everything readers reach (voice-overs, circles, reading history,
- * offline downloads) looks translations up here, so a draft does not exist for them.
+ * Listed translations only. Everything readers reach (the scripture routes, voice-overs, circles,
+ * reading history, offline downloads) looks translations up here, so an override source does not
+ * exist for them on its own.
  */
 export const findTranslation = (id: string) => translations.find(item => item.id === id);
 
 export const findTranslationBook = (version: string, book: string) =>
   findTranslation(version)?.books.find(item => item.id === book);
 
-/** Published and draft translations: for the scripture routes once staff access is checked, and for storage. */
-export const allTranslations: Translation[] = [...translations, ...draftTranslations];
+/** Listed translations and override sources: for the seeder, the chapter reader and storage. */
+export const allTranslations: Translation[] = [...translations, ...overrideSources];
 
 export const findAnyTranslation = (id: string) => allTranslations.find(item => item.id === id);
-
-export const findAnyTranslationBook = (version: string, book: string) =>
-  findAnyTranslation(version)?.books.find(item => item.id === book);
-
-export const isDraft = (translation: Translation) => translation.status === "draft";
 
 export const isSeeded = (translation: Translation) => translation.source === "seeded";
 
 /** Existing translations inherit the original provider revision; imported translations pin their own source. */
 export const translationRevision = (version: string) => findAnyTranslation(version)?.revision ?? revision;
 
+/** The seeded translation whose chapters override [version]'s text where it has them, if any. */
+export const seededOverrideOf = (version: string): string | undefined => seededOverrides[version];
+
 /** What `/versions` sends: everything but the book table and the repairs to the provider's copy. */
 export const publicTranslation = ({ books: _books, letters: _letters, merged: _merged, revision: _revision, ...rest }: Translation) => ({
   ...rest,
+  ...(seededOverrideOf(rest.id) && rest.attribution ? { attribution: `${rest.attribution} ${seededOverrideCredit}` } : {}),
   /** Whether this translation's voices can be downloaded for offline listening (see offline-voices-rights.ts). */
   offlineVoices: offlineVoicesEnabled(rest.id),
 });

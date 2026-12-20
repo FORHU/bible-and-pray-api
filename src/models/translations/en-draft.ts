@@ -5,7 +5,7 @@ import { BookRow, defineTranslation } from "./define";
  * Draft English translation, translated by AI from the Hebrew (Westminster Leningrad Codex)
  * and Greek (Nestle 1904) and not yet reviewed. Its text is seeded from
  * `prisma/seed/bible/<book>/<chapter>.en-draft.json` by `yarn translation:seed`; `revision` must
- * match those files (the seeder and test/bible-seed.spec.ts check it). Offered to every reader (Joel, 2026-12-20).
+ * match those files (the seeder and test/bible-seed.spec.ts check it). Its seeded chapters are served inside its fallback, which lists it as a seeded override (seeded-overrides.ts); it is not listed or routable on its own.
  */
 export default defineTranslation(
   {

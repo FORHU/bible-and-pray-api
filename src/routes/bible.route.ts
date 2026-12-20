@@ -1,34 +1,29 @@
 import express, { NextFunction, Request, Response } from "express";
 import {
-  draftTranslations,
-  findAnyTranslation,
-  findAnyTranslationBook,
   findTranslation,
-  isDraft,
+  findTranslationBook,
   isSeeded,
   publicBook,
+  seededOverrideOf,
   publicTranslation,
   ScriptureError,
   translations,
   canonicalBooks,
   totalVerses,
 } from "../models/bible.model";
-import { CanSeeDrafts, canSeeDrafts as defaultCanSeeDrafts } from "../middleware/draft-access";
 import { getPrisma } from "../utils/prisma";
 import { handle } from "../utils/http.util";
-import { readChapter } from "../services/bible.service";
+import { readChapter, readSeededOverride } from "../services/bible.service";
 import koreanTranslation from "../models/translations/kor-korean";
 import { koreanBibleService } from "../services/korean-bible.service";
 
 /**
- * Scripture at the pinned revision never changes, so browsers may keep it for a day. A draft is
- * staff-only and its text still changes, so nothing may keep it. A seeded translation is offered
- * to everyone but gains chapters as they are seeded, so browsers must check it each time (304 via
- * the ETag).
+ * Scripture at the pinned revision never changes, so browsers may keep it for a day. A seeded
+ * translation gains chapters as they are seeded, so browsers must check it each time (304 via the
+ * ETag).
  */
 function send(res: Response, body: unknown, cacheControl = "public, max-age=86400") {
-  if (res.locals.draft === true) cacheControl = "private, no-store";
-  else if (res.locals.seeded === true) cacheControl = "no-cache";
+  if (res.locals.seeded === true) cacheControl = "no-cache";
   return res.set("Cache-Control", cacheControl).json(body);
 }
 
@@ -67,40 +62,24 @@ export function createBibleRouter(
   read = readChapter,
   progress = voicedByVersion,
   korean = koreanBibleService,
-  canSeeDrafts: CanSeeDrafts = defaultCanSeeDrafts,
+  seeded = readSeededOverride,
 ) {
   const router = express.Router();
   // The list grows when a translation is admitted: browsers check it each time (304 via the ETag).
   const catalogue = translations.map(publicTranslation);
-  // Drafts follow the published list, and only staff are sent them.
-  const withDrafts = [...catalogue, ...draftTranslations.map(publicTranslation)];
   router.get("/versions", handle(async (req: Request, res) => {
-    const staff = draftTranslations.length > 0 && await canSeeDrafts(req);
-    const list = staff ? withDrafts : catalogue;
-    // A staff answer differs from a reader's, so no shared cache may keep it.
-    const cacheControl = staff ? "private, no-cache" : "no-cache";
-    if (req.query.includeProgress !== "true") return send(res, list, cacheControl);
+    if (req.query.includeProgress !== "true") return send(res, catalogue, "no-cache");
     const counts = await progress();
-    return send(res, list.map(version => ({ ...version, totalVerses, voicedVerses: counts.get(version.id) ?? 0 })), cacheControl);
+    return send(res, catalogue.map(version => ({ ...version, totalVerses, voicedVerses: counts.get(version.id) ?? 0 })), "no-cache");
   }));
   router.param("version", (req: Request, res: Response, next: NextFunction, value: string) => {
-    const published = findTranslation(value);
-    if (published) {
-      if (isSeeded(published)) res.locals.seeded = true;
-      return next();
-    }
-    const draft = findAnyTranslation(value);
-    if (!draft || !isDraft(draft)) return void res.status(404).json({ message: "Version not found." });
-    canSeeDrafts(req)
-      .then(staff => {
-        if (!staff) return void res.status(404).json({ message: "Version not found." });
-        res.locals.draft = true;
-        next();
-      })
-      .catch(next);
+    const translation = findTranslation(value);
+    if (!translation) return void res.status(404).json({ message: "Version not found." });
+    if (isSeeded(translation)) res.locals.seeded = true;
+    next();
   });
   router.get("/:version/books", async (req, res) => {
-    const translation = findAnyTranslation(req.params.version)!;
+    const translation = findTranslation(req.params.version)!;
     if (translation.id !== koreanTranslation.id) {
       return send(res, translation.books.map(publicBook));
     }
@@ -123,18 +102,23 @@ export function createBibleRouter(
       const { version, book } = req.params;
       const chapter = numberParam(req.params.chapter);
       const verse = req.params.verse === undefined ? undefined : numberParam(req.params.verse);
-      const entry = findAnyTranslationBook(version, book);
+      const entry = findTranslationBook(version, book);
       if (!entry || chapter > entry.chapters) throw new ScriptureError(404, "Book or chapter not found.");
 
       const ref = { version, book, chapter };
-      if (version === koreanTranslation.id) {
+      // An overridden translation's chapters change as chapters are seeded, so browsers check them each time.
+      if (seededOverrideOf(version)) res.locals.seeded = true;
+      // Our seeded text overrides the translation's own text wherever we have the chapter. `read`
+      // does this itself; Korean is read from its provisioned source here, so it is checked here.
+      const overridden = version === koreanTranslation.id ? await seeded(ref) : null;
+      if (overridden === null && version === koreanTranslation.id) {
         const koreanChapter = await korean.chapter(book, chapter);
         if (verse === undefined) return send(res, { ...ref, ...koreanChapter });
         const found = koreanChapter.verses.find(item => item.verse === verse);
         if (!found) throw new ScriptureError(404, "Verse not found in Korean source numbering.");
         return send(res, { ...ref, referenceSystem: "source", sourceRevision: koreanChapter.sourceRevision, ...found });
       }
-      const verses = await read(ref);
+      const verses = overridden ?? await read(ref);
       if (verse === undefined) return send(res, { ...ref, verses });
       const found = verses.find(item => item.verse === verse);
       if (!found) throw new ScriptureError(404, "Verse not found.");
