@@ -1,6 +1,6 @@
 import axios from "axios";
 import Joi from "joi";
-import { ChapterRef, findTranslation, findTranslationBook, revision, ScriptureError, Translation, Verse } from "../models/bible.model";
+import { ChapterRef, findAnyTranslation, findTranslation, findTranslationBook, isSeeded, revision, ScriptureError, Translation, Verse } from "../models/bible.model";
 import { chapterRepository } from "../repositories/bible.repository";
 import koreanTranslation from "../models/translations/kor-korean";
 import { koreanBibleService } from "./korean-bible.service";
@@ -118,12 +118,21 @@ export function createChapterReader(
     if (ref.version === koreanTranslation.id) return korean.readChapter(ref);
     const saved = await repository.find(ref);
     if (saved !== null) return saved;
+    const translation = findAnyTranslation(ref.version);
+    if (translation && isSeeded(translation)) {
+      // A seeded chapter that was not seeded yet is read from the translation's fallback, the way
+      // that translation is always read: its saved rows, otherwise the provider, then saved under
+      // the fallback's own id. Nothing is saved under the seeded id, so its rows stay ours alone.
+      const fallback = translation.fallback ? findTranslation(translation.fallback) : undefined;
+      if (!fallback || isSeeded(fallback)) throw new ScriptureError(404, "This chapter is not translated yet.");
+      return read({ ...ref, version: fallback.id });
+    }
     const verses = await fetch(ref);
     await repository.save(ref, verses);
     return verses;
   }
 
-  return (ref: ChapterRef): Promise<Verse[]> => {
+  function read(ref: ChapterRef): Promise<Verse[]> {
     const key = `${ref.version}/${ref.book}/${ref.chapter}`;
     let reading = pending.get(key);
     if (!reading) {
@@ -131,7 +140,9 @@ export function createChapterReader(
       pending.set(key, reading);
     }
     return reading;
-  };
+  }
+
+  return read;
 }
 
 export const readChapter = createChapterReader();

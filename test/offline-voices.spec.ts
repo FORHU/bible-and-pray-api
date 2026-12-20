@@ -133,7 +133,9 @@ describe("Offline voices rights switch", () => {
 
   it("tells clients whether a translation offers offline voices", () => {
     for (const translation of translations) {
-      expect(publicTranslation(translation), translation.id).to.include({ offlineVoices: translation.id !== "kor-korean" });
+      // Korean waits on a lawyer's review; our own seeded translations wait on their release licence.
+      const pending = translation.id === "kor-korean" || translation.source === "seeded";
+      expect(publicTranslation(translation), translation.id).to.include({ offlineVoices: !pending });
     }
   });
 });
@@ -381,10 +383,10 @@ describeDb("Offline voices", ({ db }) => {
       expect(error).to.include({ status: 409, code: "offline_voices_unavailable" });
     });
 
-    it("offers every real translation but Korean", async () => {
+    it("offers every real translation but Korean and our own seeded ones", async () => {
       const voices = createOfflineVoiceService({ db });
       for (const translation of translations) {
-        if (translation.id === "kor-korean") {
+        if (translation.id === "kor-korean" || translation.source === "seeded") {
           const error = await rejection(voices.manifest("genesis", translation.id));
           expect(error.code, translation.id).to.equal("offline_voices_unavailable");
         } else {

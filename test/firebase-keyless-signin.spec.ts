@@ -183,7 +183,10 @@ describe("Firebase sign-in without a key", () => {
     it("trades the AWS identity for a token that acts as the Firebase service account, then sends", async () => {
       const google = fakeGoogle();
       const config = keylessConfigFromEnv(env).config!;
-      const sender = createKeylessPushSender(config, { post: google.post, awsCredentials, log: quiet });
+      // The fake token expires at 2026-12-18T07:00:00Z: the clock is pinned an hour before, so the
+      // cache check does not depend on the day the suite runs.
+      const now = () => Date.parse("2026-12-18T06:00:00Z");
+      const sender = createKeylessPushSender(config, { post: google.post, awsCredentials, log: quiet, now });
 
       expect(await sender.ready?.()).to.equal(true);
       expect(await sender.send("phone-token", message)).to.equal("sent");
