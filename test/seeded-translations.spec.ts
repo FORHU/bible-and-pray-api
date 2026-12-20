@@ -9,11 +9,11 @@ import {
   canonicalBooks,
   ChapterRef,
   draftTranslations,
-  findAnyTranslation,
   findTranslation,
   findTranslationBook,
   publicTranslation,
   ScriptureError,
+  translations,
   Verse,
 } from "../src/models/bible.model";
 import { createBibleRouter } from "../src/routes/bible.route";
@@ -21,71 +21,54 @@ import { createChapterReader } from "../src/services/bible.service";
 
 process.env.ACCESS_TOKEN_SECRET ||= "test-access-secret";
 
-const STAFF = "Bearer staff";
-const staffOnly = async (req: Request) => req.headers.authorization === STAFF;
+const SEEDED = ["en-draft", "ko-draft", "tl-draft"];
+const seededTranslations = SEEDED.map(id => findTranslation(id)!);
 const echo = async (ref: ChapterRef): Promise<Verse[]> => [{ verse: 1, text: `${ref.version} ${ref.book} ${ref.chapter}` }];
 
 function appWith(read = echo) {
   const app = express();
-  app.use("/api/v1/bible", createBibleRouter(read, async () => new Map(), undefined, staffOnly));
+  app.use("/api/v1/bible", createBibleRouter(read, async () => new Map(), undefined, async () => false));
   return app;
 }
 
-describe("Draft translations", () => {
-  it("are seeded English, Korean and Taglish drafts with the 66 books and a draft credit line", () => {
-    expect(draftTranslations.map(t => [t.id, t.languageCode, t.source, t.status])).to.deep.equal([
-      ["en-draft", "en", "seeded", "draft"],
-      ["ko-draft", "ko", "seeded", "draft"],
-      ["tl-draft", "tl", "seeded", "draft"],
+describe("Seeded translations", () => {
+  it("are English, Korean and Taglish translations we seed ourselves, with the 66 books and a credit line", () => {
+    expect(seededTranslations.map(t => [t?.id, t?.languageCode, t?.source, t?.status])).to.deep.equal([
+      ["en-draft", "en", "seeded", undefined],
+      ["ko-draft", "ko", "seeded", undefined],
+      ["tl-draft", "tl", "seeded", undefined],
     ]);
-    for (const translation of draftTranslations) {
+    for (const translation of seededTranslations) {
       expect(translation.books.map(book => book.id)).to.deep.equal(canonicalBooks.map(book => book.id));
       expect(translation.books.every(book => book.name.trim() !== "")).to.equal(true);
-      expect(translation.attribution).to.contain("Draft");
       expect(translation.revision).to.match(/^[0-9a-f]{12}$/);
-      expect(publicTranslation(translation)).to.include({ status: "draft" });
-      expect(publicTranslation(translation)).to.not.have.any.keys("books", "revision");
+      expect(publicTranslation(translation)).to.not.have.any.keys("books", "revision", "status");
     }
   });
 
-  it("do not exist for voice-overs, circles, reading history or downloads", () => {
-    for (const translation of draftTranslations) {
-      expect(findTranslation(translation.id)).to.equal(undefined);
-      expect(findTranslationBook(translation.id, "job")).to.equal(undefined);
-      expect(findAnyTranslation(translation.id)).to.equal(translation);
+  it("are offered to every reader, like any published translation, and none is a draft", () => {
+    expect(draftTranslations).to.deep.equal([]);
+    for (const id of SEEDED) {
+      expect(translations.map(t => t.id)).to.include(id);
+      expect(findTranslationBook(id, "job")).to.include({ id: "job", chapters: 42 });
     }
   });
 
-  it("stay out of the list for readers and appear after the published ones for staff", async () => {
-    const reader = await request(appWith()).get("/api/v1/bible/versions").expect(200);
-    expect(reader.body.map((v: { id: string }) => v.id)).to.not.include.members(["en-draft", "ko-draft", "tl-draft"]);
-    expect(reader.headers["cache-control"]).to.equal("no-cache");
+  it("are listed and read by readers with no sign-in, and browsers check them each time", async () => {
+    const list = await request(appWith()).get("/api/v1/bible/versions").expect(200);
+    expect(list.body.map((v: { id: string }) => v.id)).to.include.members(SEEDED);
 
-    const staff = await request(appWith()).get("/api/v1/bible/versions").set("Authorization", STAFF).expect(200);
-    const ids = staff.body.map((v: { id: string }) => v.id);
-    expect(ids.slice(0, reader.body.length)).to.deep.equal(reader.body.map((v: { id: string }) => v.id));
-    expect(ids.slice(reader.body.length)).to.deep.equal(["en-draft", "ko-draft", "tl-draft"]);
-    expect(staff.headers["cache-control"]).to.equal("private, no-cache");
-
-    const progress = await request(appWith()).get("/api/v1/bible/versions?includeProgress=true").set("Authorization", STAFF).expect(200);
-    expect(progress.body.find((v: { id: string }) => v.id === "tl-draft")).to.include({ voicedVerses: 0 });
-  });
-
-  it("answer 404 to readers and serve staff without letting anything cache the text", async () => {
-    await request(appWith()).get("/api/v1/bible/ko-draft/books").expect(404);
-    await request(appWith()).get("/api/v1/bible/ko-draft/books/job/chapters/28").expect(404);
-
-    const books = await request(appWith()).get("/api/v1/bible/ko-draft/books").set("Authorization", STAFF).expect(200);
+    const books = await request(appWith()).get("/api/v1/bible/ko-draft/books").expect(200);
     expect(books.body).to.have.length(66);
     expect(books.body.find((b: { id: string }) => b.id === "job")).to.include({ name: "욥기", chapters: 42 });
-    expect(books.headers["cache-control"]).to.equal("private, no-store");
+    expect(books.headers["cache-control"]).to.equal("no-cache");
 
-    const chapter = await request(appWith()).get("/api/v1/bible/ko-draft/books/job/chapters/28").set("Authorization", STAFF).expect(200);
+    const chapter = await request(appWith()).get("/api/v1/bible/ko-draft/books/job/chapters/28").expect(200);
     expect(chapter.body).to.deep.equal({ version: "ko-draft", book: "job", chapter: 28, verses: [{ verse: 1, text: "ko-draft job 28" }] });
-    expect(chapter.headers["cache-control"]).to.equal("private, no-store");
+    expect(chapter.headers["cache-control"]).to.equal("no-cache");
 
-    // Published translations keep their day-long cache.
-    const asv = await request(appWith()).get("/api/v1/bible/en-asv/books/job/chapters/28").set("Authorization", STAFF).expect(200);
+    // Published translations from a pinned source keep their day-long cache.
+    const asv = await request(appWith()).get("/api/v1/bible/en-asv/books/job/chapters/28").expect(200);
     expect(asv.headers["cache-control"]).to.equal("public, max-age=86400");
   });
 
@@ -121,12 +104,12 @@ describe("Draft translations", () => {
   }
 
   it("fall back to a published translation: English and Taglish to en-asv, Korean to kor-korean", () => {
-    expect(draftTranslations.map(t => [t.id, t.fallback])).to.deep.equal([
+    expect(seededTranslations.map(t => [t.id, t.fallback])).to.deep.equal([
       ["en-draft", "en-asv"],
       ["ko-draft", "kor-korean"],
       ["tl-draft", "en-asv"],
     ]);
-    for (const translation of draftTranslations) {
+    for (const translation of seededTranslations) {
       expect(findTranslation(translation.fallback!), translation.id).to.not.equal(undefined);
     }
   });
@@ -168,13 +151,12 @@ describe("Draft translations", () => {
     expect(fetched).to.deep.equal([]);
   });
 
-  it("send staff the fallback text in the usual chapter shape, under the draft's id and uncached", async () => {
+  it("send readers the fallback text in the usual chapter shape, under the seeded translation's id", async () => {
     const asv: Verse[] = [{ verse: 1, text: "There was a man in the land of Uz" }];
     const { read } = readerWith([], async () => asv);
-    const res = await request(appWith(read)).get("/api/v1/bible/en-draft/books/job/chapters/1").set("Authorization", STAFF).expect(200);
+    const res = await request(appWith(read)).get("/api/v1/bible/en-draft/books/job/chapters/1").expect(200);
     expect(res.body).to.deep.equal({ version: "en-draft", book: "job", chapter: 1, verses: asv });
-    expect(res.headers["cache-control"]).to.equal("private, no-store");
-    await request(appWith(read)).get("/api/v1/bible/en-draft/books/job/chapters/1").expect(404);
+    expect(res.headers["cache-control"]).to.equal("no-cache");
   });
 
   it("answer 404 when the fallback does not have the chapter either", async () => {

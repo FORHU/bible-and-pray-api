@@ -5,7 +5,7 @@ import { BookRow, defineTranslation } from "./define";
  * Draft Taglish translation, translated by AI from the Hebrew (Westminster Leningrad Codex)
  * and Greek (Nestle 1904) and not yet reviewed. Its text is seeded from
  * `prisma/seed/bible/<book>/<chapter>.tl-draft.json` by `yarn translation:seed`; `revision` must
- * match those files (the seeder and test/bible-seed.spec.ts check it). Hidden from readers while a draft.
+ * match those files (the seeder and test/bible-seed.spec.ts check it). Offered to every reader (Joel, 2026-12-20).
  */
 const names = [
   "Genesis",
@@ -86,10 +86,9 @@ export default defineTranslation(
     languageCode: "tl",
     textDirection: "ltr",
     source: "seeded",
-    status: "draft",
     // Chapters not seeded yet are served from English (ASV): the app has no Tagalog translation.
     fallback: "en-asv",
-    attribution: "Draft. Translated by AI from the Hebrew Westminster Leningrad Codex (public domain) and the Greek Nestle 1904 text (public domain); not reviewed and not for release. Seeded from prisma/seed/bible.",
+    attribution: "Draft. Translated by AI from the Hebrew Westminster Leningrad Codex (public domain) and the Greek Nestle 1904 text (public domain); not reviewed yet. Seeded from prisma/seed/bible. Chapters not translated yet show the American Standard Version (1901, public domain), from wldeh/bible-api.",
   },
   // Canonical id, folder (the id: seeded text has no provider folder), name shown, chapters.
   canonicalBooks.map((book, index): BookRow => [book.id, book.id, names[index], book.chapters]),
