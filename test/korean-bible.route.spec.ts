@@ -53,7 +53,7 @@ function appWith() {
   const app = express();
   app.use("/api/v1/bible", createBibleRouter(async (_ref: ChapterRef): Promise<Verse[]> => {
     throw new Error("Korean reads must use the provisioned Korean corpus.");
-  }, undefined, korean, undefined, noSeededText));
+  }, undefined, korean, noSeededText));
   return app;
 }
 
@@ -177,7 +177,7 @@ describe("Korean Bible routes", () => {
     app.use("/api/v1/bible", createBibleRouter(async () => {
       providerReads++;
       throw new Error("generic provider must not serve Korean");
-    }, undefined, korean, undefined, noSeededText));
+    }, undefined, korean, noSeededText));
 
     await request(app).get("/api/v1/bible/kor-korean/books/genesis/chapters/1").expect(503);
     await request(app).get("/api/v1/bible/kor-korean/books").expect(503);

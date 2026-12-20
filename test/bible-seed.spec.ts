@@ -3,7 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { describe, it } from "mocha";
-import { allTranslations, draftTranslations } from "../src/models/bible.model";
+import { allTranslations, overrideSources } from "../src/models/bible.model";
 import { planSeed, readSeedFolder, SeedError, seedRevision } from "../src/scripts/admission/bible-seed";
 
 const SEED_ROOT = path.resolve(__dirname, "../prisma/seed/bible");
@@ -34,10 +34,10 @@ describe("Bible seed files", () => {
     }
   });
 
-  it("keep Job 28 at 28 verses, Job 41 at 34 and Romans 8 at 39 in every draft", () => {
+  it("keep Job 28 at 28 verses, Job 41 at 34 and Romans 8 at 39 in every override source", () => {
     const chapters = readSeedFolder(SEED_ROOT);
-    for (const draft of draftTranslations) {
-      const own = chapters.filter(item => item.translation === draft.id);
+    for (const source of overrideSources) {
+      const own = chapters.filter(item => item.translation === source.id);
       expect(own.find(item => item.book === "job" && item.chapter === 28)?.verses).to.have.length(28);
       expect(own.find(item => item.book === "job" && item.chapter === 41)?.verses).to.have.length(34);
       expect(own.find(item => item.book === "romans" && item.chapter === 8)?.verses).to.have.length(39);
