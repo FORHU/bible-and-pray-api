@@ -87,6 +87,8 @@ export default defineTranslation(
     textDirection: "ltr",
     source: "seeded",
     status: "draft",
+    // Chapters not seeded yet are served from English (ASV): the app has no Tagalog translation.
+    fallback: "en-asv",
     attribution: "Draft. Translated by AI from the Hebrew Westminster Leningrad Codex (public domain) and the Greek Nestle 1904 text (public domain); not reviewed and not for release. Seeded from prisma/seed/bible.",
   },
   // Canonical id, folder (the id: seeded text has no provider folder), name shown, chapters.

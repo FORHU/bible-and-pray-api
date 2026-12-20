@@ -17,7 +17,7 @@ export type TranslationBook = CanonicalBook & { folder: string };
 /**
  * Where a translation's text comes from. "provider": the wldeh/bible-api mirror (cached in
  * `bible_chapters` on first read). "seeded": only the rows `yarn translation:seed` wrote from
- * `prisma/seed/bible/`; a chapter that was not seeded is "not translated yet", never fetched.
+ * `prisma/seed/bible/`; a chapter that was not seeded yet is read from its `fallback` translation.
  */
 export type TextSource = "provider" | "seeded";
 
@@ -46,6 +46,12 @@ export type Translation = {
   source?: TextSource;
   /** "published" when absent. */
   status?: TranslationStatus;
+  /**
+   * Seeded translations only: the published translation whose text is served for a chapter that
+   * was not seeded yet. It is read as that translation always is (its saved rows first, otherwise
+   * the provider, then saved), so a seeded translation never answers an empty chapter.
+   */
+  fallback?: string;
   books: TranslationBook[];
 };
 

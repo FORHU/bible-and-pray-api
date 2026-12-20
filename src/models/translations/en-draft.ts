@@ -18,6 +18,8 @@ export default defineTranslation(
     textDirection: "ltr",
     source: "seeded",
     status: "draft",
+    // Chapters not seeded yet are served from English (ASV).
+    fallback: "en-asv",
     attribution: "Draft. Translated by AI from the Hebrew Westminster Leningrad Codex (public domain) and the Greek Nestle 1904 text (public domain); not reviewed and not for release. Seeded from prisma/seed/bible.",
   },
   canonicalBooks.map((book): BookRow => [book.id, book.id, book.name, book.chapters]),
