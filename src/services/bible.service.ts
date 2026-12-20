@@ -1,6 +1,6 @@
 import axios from "axios";
 import Joi from "joi";
-import { ChapterRef, findTranslation, findTranslationBook, revision, ScriptureError, Translation, Verse } from "../models/bible.model";
+import { ChapterRef, findAnyTranslation, findTranslation, findTranslationBook, isSeeded, revision, ScriptureError, Translation, Verse } from "../models/bible.model";
 import { chapterRepository } from "../repositories/bible.repository";
 import koreanTranslation from "../models/translations/kor-korean";
 import { koreanBibleService } from "./korean-bible.service";
@@ -118,6 +118,9 @@ export function createChapterReader(
     if (ref.version === koreanTranslation.id) return korean.readChapter(ref);
     const saved = await repository.find(ref);
     if (saved !== null) return saved;
+    // Seeded text exists only as the rows the seeder wrote: never ask the provider for it.
+    const translation = findAnyTranslation(ref.version);
+    if (translation && isSeeded(translation)) throw new ScriptureError(404, "This chapter is not translated yet.");
     const verses = await fetch(ref);
     await repository.save(ref, verses);
     return verses;

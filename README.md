@@ -315,6 +315,17 @@ Read the book names in the written file: the check does not catch character-set 
 repairs were approved one text at a time and live in `sources.ts`: Arabic's single merged row
 (Acts 15:25-26, served as verse 25) and Serbian's garbled letters (è, æ, ð for č, ć, đ).
 
+**Seeded translations** are text we keep ourselves, in `prisma/seed/bible/<book id>/<chapter>.<translation id>.json`
+(one folder per book, one file per chapter per translation: `{ "book", "chapter", "verses": [{ "verse", "text" }] }`).
+Their translation file says `source: "seeded"` and carries the `revision` its files give; `yarn translation:seed --check`
+checks every file and prints the right revision when it differs, and `yarn translation:seed` writes the rows to
+`bible_chapters` (safe to run again; changed text gets a new revision and new rows). The dev deploy runs it by
+itself after the migrations (`node dist/scripts/seed-bible.js`); if it fails, the deploy stops and the running API stays as it was. A seeded chapter that was not
+seeded answers 404 ("not translated yet"); the provider is never asked. While a translation has `status: "draft"`
+(listed in `src/models/translations/drafts.ts`), only admins and moderators see it in `/versions` and can read it,
+nothing caches it, and voice-overs, circles, reading history and offline downloads do not know it. The English,
+Korean and Taglish drafts (`en-draft`, `ko-draft`, `tl-draft`) hold Job 28 and 41 and Romans 8 for now.
+
 | Method | Path (under `/api`) | Auth | What it does |
 | ------ | ------------------- | ---- | ------------ |
 | `GET` | `/v1/bible/versions` | — | Translations, with language |
