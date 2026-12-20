@@ -326,10 +326,13 @@ otherwise the provider, and what the provider sends is saved under the fallback'
 id). The drafts fall back to `en-asv` (English and Taglish; the app has no Tagalog translation) and `kor-korean`
 (Korean). A seeded translation with no `fallback` answers 404 ("not translated yet") for such a chapter. While a translation has `status: "draft"`
 (listed in `src/models/translations/drafts.ts`), only admins and moderators see it in `/versions` and can read it,
-nothing caches it, and voice-overs, circles, reading history and offline downloads do not know it. None is a draft
-now: the English, Korean and Taglish translations we seed (`en-draft`, `ko-draft`, `tl-draft`) are offered to every
-reader in `/versions` (since 2026-12-20). They hold Job 28 and 41 and Romans 8 for now; every other chapter comes from
-their fallback. Offline voices are off for them until their release licence is settled.
+nothing caches it, and voice-overs, circles, reading history and offline downloads do not know it. Our English and Korean text (`en-draft`, `ko-draft`, staff-only drafts on their own) is served inside
+`en-asv` and `kor-korean` instead (`src/models/translations/seeded-overrides.ts`, since 2026-12-20): a chapter we have
+seeded replaces that translation's text, every other chapter is its own, and its credit line says some chapters are
+our own translation. Readers see one English and one Korean entry. The Taglish text (`tl-draft`) is listed under
+Tagalog, where the app has no other translation. They hold Job 28 and 41 and Romans 8 for now. Offline voices are
+off for `tl-draft` until its release licence is settled; recordings already made on an overridden chapter were read
+from the old text.
 
 | Method | Path (under `/api`) | Auth | What it does |
 | ------ | ------------------- | ---- | ------------ |

@@ -2,6 +2,7 @@ import type { CanonicalBook } from "./canon";
 import { translations } from "./translations";
 import { draftTranslations } from "./translations/drafts";
 import { offlineVoicesEnabled } from "./translations/offline-voices-rights";
+import { seededOverrideCredit, seededOverrides } from "./translations/seeded-overrides";
 
 export { canonicalBooks, findCanonicalBook, totalVerses } from "./canon";
 export type { CanonicalBook } from "./canon";
@@ -82,9 +83,13 @@ export const isSeeded = (translation: Translation) => translation.source === "se
 /** Existing translations inherit the original provider revision; imported translations pin their own source. */
 export const translationRevision = (version: string) => findAnyTranslation(version)?.revision ?? revision;
 
+/** The seeded translation whose chapters override [version]'s text where it has them, if any. */
+export const seededOverrideOf = (version: string): string | undefined => seededOverrides[version];
+
 /** What `/versions` sends: everything but the book table and the repairs to the provider's copy. */
 export const publicTranslation = ({ books: _books, letters: _letters, merged: _merged, revision: _revision, ...rest }: Translation) => ({
   ...rest,
+  ...(seededOverrideOf(rest.id) && rest.attribution ? { attribution: `${rest.attribution} ${seededOverrideCredit}` } : {}),
   /** Whether this translation's voices can be downloaded for offline listening (see offline-voices-rights.ts). */
   offlineVoices: offlineVoicesEnabled(rest.id),
 });

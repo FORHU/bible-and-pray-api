@@ -19,6 +19,9 @@ const document = spec as {
   }> } }>;
 };
 
+/** No seeded chapters: Korean is read from its provisioned corpus. */
+const noSeededText = async () => null;
+
 function responseValidator(route: string, component?: string) {
   // OpenAPI annotation keywords (for example `example`) do not constrain JSON instances.
   return new Ajv({ strict: false, allErrors: true }).compile({
@@ -50,7 +53,7 @@ function appWith() {
   const app = express();
   app.use("/api/v1/bible", createBibleRouter(async (_ref: ChapterRef): Promise<Verse[]> => {
     throw new Error("Korean reads must use the provisioned Korean corpus.");
-  }, undefined, korean));
+  }, undefined, korean, undefined, noSeededText));
   return app;
 }
 
@@ -174,7 +177,7 @@ describe("Korean Bible routes", () => {
     app.use("/api/v1/bible", createBibleRouter(async () => {
       providerReads++;
       throw new Error("generic provider must not serve Korean");
-    }, undefined, korean));
+    }, undefined, korean, undefined, noSeededText));
 
     await request(app).get("/api/v1/bible/kor-korean/books/genesis/chapters/1").expect(503);
     await request(app).get("/api/v1/bible/kor-korean/books").expect(503);

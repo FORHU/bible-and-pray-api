@@ -1,6 +1,6 @@
 import axios from "axios";
 import Joi from "joi";
-import { ChapterRef, findAnyTranslation, findTranslation, findTranslationBook, isSeeded, revision, ScriptureError, Translation, Verse } from "../models/bible.model";
+import { ChapterRef, findAnyTranslation, findTranslation, findTranslationBook, isSeeded, revision, ScriptureError, seededOverrideOf, Translation, Verse } from "../models/bible.model";
 import { chapterRepository } from "../repositories/bible.repository";
 import koreanTranslation from "../models/translations/kor-korean";
 import { koreanBibleService } from "./korean-bible.service";
@@ -107,14 +107,31 @@ export async function fetchChapter(ref: ChapterRef, get: ProviderGet = providerG
   return rows.map(({ verse, text }) => ({ verse, text })).sort((a, b) => a.verse - b.verse);
 }
 
+type ChapterRows = Pick<typeof chapterRepository, "find">;
+
+/**
+ * Our seeded text for [ref] when its translation is overridden by a seeded one (seeded-overrides.ts)
+ * and that one has the chapter; null otherwise. Seeded rows are only ever written by the seeder.
+ */
+export const createSeededOverrideReader =
+  (repository: ChapterRows = chapterRepository) =>
+  async (ref: ChapterRef): Promise<Verse[] | null> => {
+    const seeded = seededOverrideOf(ref.version);
+    return seeded ? repository.find({ ...ref, version: seeded }) : null;
+  };
+
 export function createChapterReader(
   repository = chapterRepository,
   fetch = fetchChapter,
   korean = koreanBibleService,
 ) {
   const pending = new Map<string, Promise<Verse[]>>();
+  const seededOverride = createSeededOverrideReader(repository);
 
   async function load(ref: ChapterRef) {
+    // Our seeded text overrides the translation's own text wherever we have the chapter.
+    const seeded = await seededOverride(ref);
+    if (seeded !== null) return seeded;
     if (ref.version === koreanTranslation.id) return korean.readChapter(ref);
     const saved = await repository.find(ref);
     if (saved !== null) return saved;
@@ -146,3 +163,4 @@ export function createChapterReader(
 }
 
 export const readChapter = createChapterReader();
+export const readSeededOverride = createSeededOverrideReader();
