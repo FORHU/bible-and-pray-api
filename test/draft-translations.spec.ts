@@ -89,14 +89,98 @@ describe("Draft translations", () => {
     expect(asv.headers["cache-control"]).to.equal("public, max-age=86400");
   });
 
-  it("read only seeded rows: a chapter that was not seeded is not translated yet, and the provider is never asked", async () => {
-    const rows = new Map<string, Verse[]>([[JSON.stringify({ version: "en-draft", book: "job", chapter: 28 }), [{ verse: 1, text: "Seeded" }]]]);
-    let fetched = 0;
+  type Key = { version: string; book: string; chapter: number };
+  const keyOf = (ref: Key) => `${ref.version}/${ref.book}/${ref.chapter}`;
+
+  /** An in-memory bible_chapters table, a provider that records its calls, and the reader over both. */
+  function readerWith(seed: [Key, Verse[]][], provider: (ref: ChapterRef) => Promise<Verse[]> = async () => []) {
+    const rows = new Map<string, Verse[]>(seed.map(([ref, verses]) => [keyOf(ref), verses]));
+    const saved: Key[] = [];
+    const fetched: Key[] = [];
+    const koreanRead: Key[] = [];
     const read = createChapterReader(
-      { find: async key => rows.get(JSON.stringify(key)) ?? null, save: async () => undefined },
-      async () => { fetched++; return []; },
+      {
+        find: async ref => rows.get(keyOf(ref)) ?? null,
+        save: async (ref, verses) => {
+          saved.push(ref);
+          rows.set(keyOf(ref), verses);
+        },
+      },
+      async ref => {
+        fetched.push(ref);
+        return provider(ref);
+      },
+      {
+        readChapter: async (ref: Key) => {
+          koreanRead.push(ref);
+          return [{ verse: 1, text: "태초에" }];
+        },
+      } as never,
     );
-    expect(await read({ version: "en-draft", book: "job", chapter: 28 })).to.deep.equal([{ verse: 1, text: "Seeded" }]);
+    return { read, rows, saved, fetched, koreanRead };
+  }
+
+  it("fall back to a published translation: English and Taglish to en-asv, Korean to kor-korean", () => {
+    expect(draftTranslations.map(t => [t.id, t.fallback])).to.deep.equal([
+      ["en-draft", "en-asv"],
+      ["ko-draft", "kor-korean"],
+      ["tl-draft", "en-asv"],
+    ]);
+    for (const translation of draftTranslations) {
+      expect(findTranslation(translation.fallback!), translation.id).to.not.equal(undefined);
+    }
+  });
+
+  it("serve a seeded chapter from its rows and never ask the provider", async () => {
+    const seeded: Verse[] = [{ verse: 1, text: "Seeded" }];
+    const { read, fetched, saved } = readerWith([[{ version: "en-draft", book: "job", chapter: 28 }, seeded]]);
+    expect(await read({ version: "en-draft", book: "job", chapter: 28 })).to.deep.equal(seeded);
+    expect(fetched).to.deep.equal([]);
+    expect(saved).to.deep.equal([]);
+  });
+
+  it("serve a chapter that was not seeded from the fallback's saved rows, without asking the provider", async () => {
+    const asv: Verse[] = [{ verse: 1, text: "In the beginning" }];
+    const { read, fetched, saved } = readerWith([[{ version: "en-asv", book: "genesis", chapter: 1 }, asv]]);
+    expect(await read({ version: "en-draft", book: "genesis", chapter: 1 })).to.deep.equal(asv);
+    expect(await read({ version: "tl-draft", book: "genesis", chapter: 1 })).to.deep.equal(asv);
+    expect(fetched).to.deep.equal([]);
+    expect(saved).to.deep.equal([]);
+  });
+
+  it("fetch a chapter nobody saved from the provider, save it under the fallback's id, and read the database next time", async () => {
+    const asv: Verse[] = [{ verse: 1, text: "There was a man in the land of Uz" }];
+    const { read, fetched, saved, rows } = readerWith([], async () => asv);
+    expect(await read({ version: "en-draft", book: "job", chapter: 1 })).to.deep.equal(asv);
+    expect(fetched).to.deep.equal([{ version: "en-asv", book: "job", chapter: 1 }]);
+    expect(saved).to.deep.equal([{ version: "en-asv", book: "job", chapter: 1 }]);
+    // Nothing is written under the draft's id, so only the seeder writes draft rows.
+    expect(rows.has("en-draft/job/1")).to.equal(false);
+
+    expect(await read({ version: "tl-draft", book: "job", chapter: 1 })).to.deep.equal(asv);
+    expect(fetched).to.have.length(1);
+  });
+
+  it("read Korean chapters that were not seeded from the provisioned Korean text", async () => {
+    const { read, fetched, koreanRead } = readerWith([]);
+    expect(await read({ version: "ko-draft", book: "genesis", chapter: 1 })).to.deep.equal([{ verse: 1, text: "태초에" }]);
+    expect(koreanRead).to.deep.equal([{ version: "kor-korean", book: "genesis", chapter: 1 }]);
+    expect(fetched).to.deep.equal([]);
+  });
+
+  it("send staff the fallback text in the usual chapter shape, under the draft's id and uncached", async () => {
+    const asv: Verse[] = [{ verse: 1, text: "There was a man in the land of Uz" }];
+    const { read } = readerWith([], async () => asv);
+    const res = await request(appWith(read)).get("/api/v1/bible/en-draft/books/job/chapters/1").set("Authorization", STAFF).expect(200);
+    expect(res.body).to.deep.equal({ version: "en-draft", book: "job", chapter: 1, verses: asv });
+    expect(res.headers["cache-control"]).to.equal("private, no-store");
+    await request(appWith(read)).get("/api/v1/bible/en-draft/books/job/chapters/1").expect(404);
+  });
+
+  it("answer 404 when the fallback does not have the chapter either", async () => {
+    const { read } = readerWith([], async () => {
+      throw new ScriptureError(404, "Chapter not found.");
+    });
     try {
       await read({ version: "en-draft", book: "job", chapter: 1 });
       expect.fail("expected a 404");
@@ -104,10 +188,6 @@ describe("Draft translations", () => {
       expect(error).to.be.instanceOf(ScriptureError);
       expect((error as ScriptureError).status).to.equal(404);
     }
-    expect(fetched).to.equal(0);
-
-    const res = await request(appWith(read)).get("/api/v1/bible/en-draft/books/job/chapters/1").set("Authorization", STAFF).expect(404);
-    expect(res.body).to.deep.equal({ message: "This chapter is not translated yet." });
   });
 });
 
