@@ -30,16 +30,17 @@ describe("Bible seed files", () => {
     const seeded = allTranslations.filter(translation => translation.source === "seeded").map(translation => translation.id);
     expect(plans.map(plan => plan.id)).to.deep.equal(seeded);
     for (const plan of plans) {
-      expect(plan.chapters.map(item => `${item.book} ${item.chapter}`)).to.include.members(["job 28", "job 41"]);
+      expect(plan.chapters.map(item => `${item.book} ${item.chapter}`)).to.include.members(["job 28", "job 41", "romans 8"]);
     }
   });
 
-  it("keep Job 28 at 28 verses and Job 41 at 34 in every draft", () => {
+  it("keep Job 28 at 28 verses, Job 41 at 34 and Romans 8 at 39 in every draft", () => {
     const chapters = readSeedFolder(SEED_ROOT);
     for (const draft of draftTranslations) {
       const own = chapters.filter(item => item.translation === draft.id);
-      expect(own.find(item => item.chapter === 28)?.verses).to.have.length(28);
-      expect(own.find(item => item.chapter === 41)?.verses).to.have.length(34);
+      expect(own.find(item => item.book === "job" && item.chapter === 28)?.verses).to.have.length(28);
+      expect(own.find(item => item.book === "job" && item.chapter === 41)?.verses).to.have.length(34);
+      expect(own.find(item => item.book === "romans" && item.chapter === 8)?.verses).to.have.length(39);
     }
   });
 

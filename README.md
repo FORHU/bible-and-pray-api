@@ -323,7 +323,7 @@ checks every file and prints the right revision when it differs, and `yarn trans
 seeded answers 404 ("not translated yet"); the provider is never asked. While a translation has `status: "draft"`
 (listed in `src/models/translations/drafts.ts`), only admins and moderators see it in `/versions` and can read it,
 nothing caches it, and voice-overs, circles, reading history and offline downloads do not know it. The English,
-Korean and Taglish drafts (`en-draft`, `ko-draft`, `tl-draft`) hold Job 28 and 41 for now.
+Korean and Taglish drafts (`en-draft`, `ko-draft`, `tl-draft`) hold Job 28 and 41 and Romans 8 for now.
 
 | Method | Path (under `/api`) | Auth | What it does |
 | ------ | ------------------- | ---- | ------------ |
