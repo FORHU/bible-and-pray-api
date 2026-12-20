@@ -133,7 +133,9 @@ describe("Offline voices rights switch", () => {
 
   it("tells clients whether a translation offers offline voices", () => {
     for (const translation of translations) {
-      expect(publicTranslation(translation), translation.id).to.include({ offlineVoices: translation.id !== "kor-korean" });
+      // Korean waits on a lawyer's review; our own seeded translations wait on their release licence.
+      const pending = translation.id === "kor-korean" || translation.source === "seeded";
+      expect(publicTranslation(translation), translation.id).to.include({ offlineVoices: !pending });
     }
   });
 });

@@ -5,6 +5,7 @@ import {
   findAnyTranslationBook,
   findTranslation,
   isDraft,
+  isSeeded,
   publicBook,
   publicTranslation,
   ScriptureError,
@@ -21,10 +22,14 @@ import { koreanBibleService } from "../services/korean-bible.service";
 
 /**
  * Scripture at the pinned revision never changes, so browsers may keep it for a day. A draft is
- * staff-only and its text still changes, so nothing may keep it.
+ * staff-only and its text still changes, so nothing may keep it. A seeded translation is offered
+ * to everyone but gains chapters as they are seeded, so browsers must check it each time (304 via
+ * the ETag).
  */
 function send(res: Response, body: unknown, cacheControl = "public, max-age=86400") {
-  return res.set("Cache-Control", res.locals.draft === true ? "private, no-store" : cacheControl).json(body);
+  if (res.locals.draft === true) cacheControl = "private, no-store";
+  else if (res.locals.seeded === true) cacheControl = "no-cache";
+  return res.set("Cache-Control", cacheControl).json(body);
 }
 
 function numberParam(value: string) {
@@ -79,7 +84,11 @@ export function createBibleRouter(
     return send(res, list.map(version => ({ ...version, totalVerses, voicedVerses: counts.get(version.id) ?? 0 })), cacheControl);
   }));
   router.param("version", (req: Request, res: Response, next: NextFunction, value: string) => {
-    if (findTranslation(value)) return next();
+    const published = findTranslation(value);
+    if (published) {
+      if (isSeeded(published)) res.locals.seeded = true;
+      return next();
+    }
     const draft = findAnyTranslation(value);
     if (!draft || !isDraft(draft)) return void res.status(404).json({ message: "Version not found." });
     canSeeDrafts(req)

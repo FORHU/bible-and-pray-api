@@ -5,7 +5,7 @@ import { BookRow, defineTranslation } from "./define";
  * Draft Korean translation, translated by AI from the Hebrew (Westminster Leningrad Codex)
  * and Greek (Nestle 1904) and not yet reviewed. Its text is seeded from
  * `prisma/seed/bible/<book>/<chapter>.ko-draft.json` by `yarn translation:seed`; `revision` must
- * match those files (the seeder and test/bible-seed.spec.ts check it). Hidden from readers while a draft.
+ * match those files (the seeder and test/bible-seed.spec.ts check it). Offered to every reader (Joel, 2026-12-20).
  */
 const names = [
   "창세기",
@@ -86,10 +86,9 @@ export default defineTranslation(
     languageCode: "ko",
     textDirection: "ltr",
     source: "seeded",
-    status: "draft",
     // Chapters not seeded yet are served from Korean Revised Version.
     fallback: "kor-korean",
-    attribution: "Draft. Translated by AI from the Hebrew Westminster Leningrad Codex (public domain) and the Greek Nestle 1904 text (public domain); not reviewed and not for release. Seeded from prisma/seed/bible.",
+    attribution: "Draft. Translated by AI from the Hebrew Westminster Leningrad Codex (public domain) and the Greek Nestle 1904 text (public domain); not reviewed yet. Seeded from prisma/seed/bible. Chapters not translated yet show the Korean Revised Version (개역한글판), Korean Bible Society, 1961, from seven1m/open-bibles (revision 68b2745a4373).",
   },
   // Canonical id, folder (the id: seeded text has no provider folder), name shown, chapters.
   canonicalBooks.map((book, index): BookRow => [book.id, book.id, names[index], book.chapters]),
