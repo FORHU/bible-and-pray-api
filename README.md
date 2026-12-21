@@ -318,7 +318,7 @@ repairs were approved one text at a time and live in `sources.ts`: Arabic's sing
 **Seeded translations** are text we keep ourselves, in `prisma/seed/bible/<book id>/<chapter>.<translation id>.json`
 (one folder per book, one file per chapter per translation: `{ "book", "chapter", "verses": [{ "verse", "text" }] }`).
 Verses run 1, 2, 3... with no gaps, except the verses the Greek Nestle 1904 text does not have (Matthew 17:21, 18:11 and
-23:14, Romans 1 to 5 and 8, listed in `omittedVerses` in `src/scripts/admission/bible-seed.ts`), which a chapter may leave out.
+23:14, Romans 16:24 and others, listed in `omittedVerses` in `src/scripts/admission/bible-seed.ts`), which a chapter may leave out.
 Their translation file says `source: "seeded"` and carries the `revision` its files give; `yarn translation:seed --check`
 checks every file and prints the right revision when it differs, and `yarn translation:seed` writes the rows to
 `bible_chapters` (safe to run again; changed text gets a new revision and new rows). The dev deploy runs it by
