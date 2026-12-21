@@ -331,7 +331,7 @@ listed in `src/models/translations/override-sources.ts`; not in `/versions` and 
 `en-asv` and `kor-korean` instead (`src/models/translations/seeded-overrides.ts`, since 2026-12-20): a chapter we have
 seeded replaces that translation's text, every other chapter is its own, and its credit line says some chapters are
 our own translation. Readers see one English and one Korean entry. Our Tagalog text (`tl-draft`, Filipino since 2026-12-20, following the BibleNpray translation prompts) is listed under
-Tagalog, where the app has no other translation. They hold Job 1 to 22, 28 and 41, Psalms 1 to 5, Matthew 1 to 10 and Romans 8 for now. Offline voices are
+Tagalog, where the app has no other translation. They hold Genesis 1, Job 1 to 20, 28 and 41, Psalms 1 to 5, Matthew 1 to 10 and Romans 8 for now. Offline voices are
 off for `tl-draft` until its release licence is settled; recordings already made on an overridden chapter were read
 from the old text.
 
