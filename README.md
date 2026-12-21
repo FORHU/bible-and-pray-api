@@ -317,6 +317,8 @@ repairs were approved one text at a time and live in `sources.ts`: Arabic's sing
 
 **Seeded translations** are text we keep ourselves, in `prisma/seed/bible/<book id>/<chapter>.<translation id>.json`
 (one folder per book, one file per chapter per translation: `{ "book", "chapter", "verses": [{ "verse", "text" }] }`).
+Verses run 1, 2, 3... with no gaps, except the verses the Greek Nestle 1904 text does not have (Matthew 17:21, 18:11 and
+23:14, Romans 16:24 and others, listed in `omittedVerses` in `src/scripts/admission/bible-seed.ts`), which a chapter may leave out.
 Their translation file says `source: "seeded"` and carries the `revision` its files give; `yarn translation:seed --check`
 checks every file and prints the right revision when it differs, and `yarn translation:seed` writes the rows to
 `bible_chapters` (safe to run again; changed text gets a new revision and new rows). The dev deploy runs it by
@@ -329,7 +331,7 @@ listed in `src/models/translations/override-sources.ts`; not in `/versions` and 
 `en-asv` and `kor-korean` instead (`src/models/translations/seeded-overrides.ts`, since 2026-12-20): a chapter we have
 seeded replaces that translation's text, every other chapter is its own, and its credit line says some chapters are
 our own translation. Readers see one English and one Korean entry. Our Tagalog text (`tl-draft`, Filipino since 2026-12-20, following the BibleNpray translation prompts) is listed under
-Tagalog, where the app has no other translation. They hold Job 1 to 23, 28 and 41 and Romans 8 for now. Offline voices are
+Tagalog, where the app has no other translation. They hold Job 1 to 23, 28 and 41, Matthew 1 to 10 and Romans 8 for now. Offline voices are
 off for `tl-draft` until its release licence is settled; recordings already made on an overridden chapter were read
 from the old text.
 

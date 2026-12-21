@@ -71,6 +71,24 @@ describe("Bible seed files", () => {
     expect(() => readSeedFolder(folder({ "job/1.xx-test.json": { ...chapter("job", 1, ["a"]), language: "en" } }))).to.throw(SeedError, "unexpected field");
   });
 
+  it("let a chapter leave out only the verses its source text does not have", () => {
+    const verses = (numbers: number[]) => numbers.map(verse => ({ verse, text: `v${verse}` }));
+    const upTo = (last: number, skip: number[] = []) =>
+      Array.from({ length: last }, (_, index) => index + 1).filter(verse => !skip.includes(verse));
+    const matthew17 = { book: "matthew", chapter: 17, verses: verses(upTo(27, [21])) };
+    const [read] = readSeedFolder(folder({ "matthew/17.xx-test.json": matthew17 }));
+    expect(read.verses.map(item => item.verse)).to.deep.equal(upTo(27, [21]));
+    // The verse may also be present, for a source that has it.
+    expect(readSeedFolder(folder({ "matthew/17.xx-test.json": { ...matthew17, verses: verses(upTo(27)) } }))[0].verses).to.have.length(27);
+    // Any other verse is still required, in that chapter and elsewhere.
+    const wrong = { ...matthew17, verses: verses(upTo(27, [20])) };
+    expect(() => readSeedFolder(folder({ "matthew/17.xx-test.json": wrong }))).to.throw(SeedError, "expected verse 20, found 21");
+    const elsewhere = { book: "matthew", chapter: 16, verses: verses(upTo(28, [21])) };
+    expect(() => readSeedFolder(folder({ "matthew/16.xx-test.json": elsewhere }))).to.throw(SeedError, "expected verse 21, found 22");
+    const romans16 = { book: "romans", chapter: 16, verses: verses(upTo(27, [24])) };
+    expect(readSeedFolder(folder({ "romans/16.xx-test.json": romans16 }))[0].verses.map(item => item.verse)).to.include.members([23, 25]);
+  });
+
   it("refuse files for unknown or unseeded translations, and a revision that does not match", () => {
     const files = readSeedFolder(folder({ "job/1.xx-test.json": chapter("job", 1, ["a"]) }));
     expect(() => planSeed(files, [])).to.throw(SeedError, "xx-test: no translation with this id");
