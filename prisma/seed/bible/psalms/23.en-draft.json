@@ -1,0 +1,30 @@
+{
+  "book": "psalms",
+  "chapter": 23,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "A psalm of David. The LORD is my shepherd; I lack nothing."
+    },
+    {
+      "verse": 2,
+      "text": "He makes me lie down in grassy pastures; he leads me beside waters of rest."
+    },
+    {
+      "verse": 3,
+      "text": "He restores my soul; he guides me in paths of righteousness for his name's sake."
+    },
+    {
+      "verse": 4,
+      "text": "Even though I walk through the valley of deep darkness, I will fear no evil, for you are with me; your rod and your staff, they comfort me."
+    },
+    {
+      "verse": 5,
+      "text": "You set a table before me in the presence of my foes; you anoint my head with oil; my cup overflows."
+    },
+    {
+      "verse": 6,
+      "text": "Surely goodness and steadfast love will pursue me all the days of my life, and I will return to the house of the LORD for length of days."
+    }
+  ]
+}
