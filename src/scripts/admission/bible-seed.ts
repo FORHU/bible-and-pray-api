@@ -22,6 +22,29 @@ export class SeedError extends Error {}
 /** `<chapter>.<translation id>.json`; translation ids are like `en-asv` or `sr-Latn-srp1865`. */
 const SEED_FILE = /^([1-9]\d*)\.([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\.json$/;
 
+/**
+ * Verses (KJV numbering, which the app uses) that the Greek Nestle 1904 text does not have. A seed
+ * chapter may leave out exactly these: the other verses keep their numbers and the missing number
+ * is noted in that chapter's review notes, not filled from another text. Any other gap is still a
+ * missing verse. Keyed by "<book id> <chapter>".
+ */
+export const omittedVerses: Readonly<Record<string, readonly number[]>> = {
+  "matthew 17": [21],
+  "matthew 18": [11],
+  "matthew 23": [14],
+  "mark 7": [16],
+  "mark 9": [44, 46],
+  "mark 11": [26],
+  "mark 15": [28],
+  "luke 17": [36],
+  "luke 23": [17],
+  "acts 8": [37],
+  "acts 15": [34],
+  "acts 24": [7],
+  "acts 28": [29],
+  "romans 16": [24],
+};
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -38,19 +61,25 @@ export function parseSeedChapter(file: string, book: string, chapter: number, tr
   if (raw.book !== book) fail(`"book" is ${JSON.stringify(raw.book)}, but the file is in the ${book} folder`);
   if (raw.chapter !== chapter) fail(`"chapter" is ${JSON.stringify(raw.chapter)}, but the file name says ${chapter}`);
   if (!Array.isArray(raw.verses) || raw.verses.length === 0) fail(`"verses" must be a non-empty list`);
+  const omitted = omittedVerses[`${book} ${chapter}`] ?? [];
+  let expected = 1;
   const verses = (raw.verses as unknown[]).map((row, index): SeedVerse => {
     const at = `verse ${index + 1}`;
     if (!isPlainObject(row)) return fail(`${at} must be an object`);
     const keys = Object.keys(row).filter(key => !["verse", "text"].includes(key));
     if (keys.length > 0) fail(`${at} has unexpected field ${keys.map(key => `"${key}"`).join(", ")}`);
-    // Verses run 1, 2, 3... with no gaps: a gap is a missing verse, not a numbering choice.
-    if (row.verse !== index + 1) fail(`expected verse ${index + 1}, found ${JSON.stringify(row.verse)}`);
+    // Verses run 1, 2, 3... with no gaps: a gap is a missing verse, not a numbering choice. The
+    // one exception is a verse the source text does not have (omittedVerses), which may be skipped.
+    while (row.verse !== expected && omitted.includes(expected)) expected += 1;
+    if (row.verse !== expected) fail(`expected verse ${expected}, found ${JSON.stringify(row.verse)}`);
+    const verse = expected;
+    expected += 1;
     const text = row.text;
     if (typeof text !== "string" || text.trim() === "") return fail(`${at} has no text`);
     if (text !== text.trim()) fail(`${at} has spaces at its start or end`);
     if (text !== text.normalize("NFC")) fail(`${at} is not in Unicode NFC form`);
     if (/[<>]/.test(text)) fail(`${at} contains markup`);
-    return { verse: index + 1, text };
+    return { verse, text };
   });
   return { translation, book, chapter, verses, file };
 }
