@@ -10,7 +10,7 @@ import { BookRow, defineTranslation } from "./define";
 export default defineTranslation(
   {
     id: "en-draft",
-    revision: "f89ca72a216e",
+    revision: "c011d7d7a7f6",
     name: "English draft translation",
     abbreviation: "EN-DRAFT",
     language: "English",
