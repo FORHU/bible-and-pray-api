@@ -1,0 +1,42 @@
+{
+  "book": "joshua",
+  "chapter": 20,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "The LORD spoke to Joshua:"
+    },
+    {
+      "verse": 2,
+      "text": "\"Tell the Israelites: Designate the cities of refuge I spoke to you about through Moses,"
+    },
+    {
+      "verse": 3,
+      "text": "so that anyone who kills a person by accident, without intent, may flee there. They will be places of refuge for you from the avenger of blood."
+    },
+    {
+      "verse": 4,
+      "text": "When someone flees to one of these cities, he is to stand at the entrance of the city gate and state his case in the hearing of the elders of that city. Then they are to take him into the city and give him a place to live among them."
+    },
+    {
+      "verse": 5,
+      "text": "If the avenger of blood pursues him, they must not hand him over, because he killed his neighbor without intent and had not been his enemy before."
+    },
+    {
+      "verse": 6,
+      "text": "He is to stay in that city until he has stood trial before the community and until the death of the high priest who is serving at that time. Then he may go back to his own town and his own home, the town from which he fled.\""
+    },
+    {
+      "verse": 7,
+      "text": "So they set apart Kedesh in Galilee in the hill country of Naphtali, Shechem in the hill country of Ephraim, and Kiriath-arba, that is, Hebron, in the hill country of Judah."
+    },
+    {
+      "verse": 8,
+      "text": "East of the Jordan, across from Jericho, they designated Bezer in the wilderness on the plateau, from the tribe of Reuben; Ramoth in Gilead, from the tribe of Gad; and Golan in Bashan, from the tribe of Manasseh."
+    },
+    {
+      "verse": 9,
+      "text": "These were the cities designated for all the Israelites and for the foreigners living among them, so that anyone who killed a person by accident could flee there and not die at the hand of the avenger of blood before standing trial before the community."
+    }
+  ]
+}
