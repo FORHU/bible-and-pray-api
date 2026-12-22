@@ -79,7 +79,7 @@ const names = [
 export default defineTranslation(
   {
     id: "ko-draft",
-    revision: "5b196ef58380",
+    revision: "f718d7f0a659",
     name: "한국어 초안 번역",
     abbreviation: "KO-DRAFT",
     language: "한국어",
