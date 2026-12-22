@@ -4,7 +4,7 @@
   "verses": [
     {
       "verse": 1,
-      "text": "The LORD spoke to Moses in the Wilderness of Sinai, in the tent of meeting, on the first day of the second month in the second year after the Israelites came out of the land of Egypt. He said,"
+      "text": "The LORD spoke to Moses in the Wilderness of Sinai, in the tent of meeting, on the first day of the second month, in the second year after the Israelites came out of the land of Egypt, saying,"
     },
     {
       "verse": 2,
@@ -64,7 +64,7 @@
     },
     {
       "verse": 16,
-      "text": "These were the men chosen from the community, the leaders of their ancestral tribes. They were the heads of the clans of Israel."
+      "text": "These were the men chosen from the community, the leaders of their ancestral tribes and the heads of the clans of Israel."
     },
     {
       "verse": 17,
@@ -216,7 +216,7 @@
     },
     {
       "verse": 54,
-      "text": "The Israelites did all this. They did everything just as the LORD had commanded Moses."
+      "text": "The Israelites did all this, doing everything just as the LORD had commanded Moses."
     }
   ]
 }
