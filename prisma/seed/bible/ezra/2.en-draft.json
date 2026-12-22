@@ -1,0 +1,286 @@
+{
+  "book": "ezra",
+  "chapter": 2,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "These are the people of the province who came up from the captivity of the exiles whom Nebuchadnezzar king of Babylon had carried away to Babylon. They returned to Jerusalem and Judah, each to his own town."
+    },
+    {
+      "verse": 2,
+      "text": "They came with Zerubbabel, Jeshua, Nehemiah, Seraiah, Reelaiah, Mordecai, Bilshan, Mispar, Bigvai, Rehum and Baanah. The number of the men of the people of Israel:"
+    },
+    {
+      "verse": 3,
+      "text": "the descendants of Parosh, two thousand one hundred seventy-two;"
+    },
+    {
+      "verse": 4,
+      "text": "the descendants of Shephatiah, three hundred seventy-two;"
+    },
+    {
+      "verse": 5,
+      "text": "the descendants of Arah, seven hundred seventy-five;"
+    },
+    {
+      "verse": 6,
+      "text": "the descendants of Pahath-moab, of the line of Jeshua and Joab, two thousand eight hundred twelve;"
+    },
+    {
+      "verse": 7,
+      "text": "the descendants of Elam, one thousand two hundred fifty-four;"
+    },
+    {
+      "verse": 8,
+      "text": "the descendants of Zattu, nine hundred forty-five;"
+    },
+    {
+      "verse": 9,
+      "text": "the descendants of Zaccai, seven hundred sixty;"
+    },
+    {
+      "verse": 10,
+      "text": "the descendants of Bani, six hundred forty-two;"
+    },
+    {
+      "verse": 11,
+      "text": "the descendants of Bebai, six hundred twenty-three;"
+    },
+    {
+      "verse": 12,
+      "text": "the descendants of Azgad, one thousand two hundred twenty-two;"
+    },
+    {
+      "verse": 13,
+      "text": "the descendants of Adonikam, six hundred sixty-six;"
+    },
+    {
+      "verse": 14,
+      "text": "the descendants of Bigvai, two thousand fifty-six;"
+    },
+    {
+      "verse": 15,
+      "text": "the descendants of Adin, four hundred fifty-four;"
+    },
+    {
+      "verse": 16,
+      "text": "the descendants of Ater, of Hezekiah, ninety-eight;"
+    },
+    {
+      "verse": 17,
+      "text": "the descendants of Bezai, three hundred twenty-three;"
+    },
+    {
+      "verse": 18,
+      "text": "the descendants of Jorah, one hundred twelve;"
+    },
+    {
+      "verse": 19,
+      "text": "the descendants of Hashum, two hundred twenty-three;"
+    },
+    {
+      "verse": 20,
+      "text": "the descendants of Gibbar, ninety-five;"
+    },
+    {
+      "verse": 21,
+      "text": "the people of Bethlehem, one hundred twenty-three;"
+    },
+    {
+      "verse": 22,
+      "text": "the men of Netophah, fifty-six;"
+    },
+    {
+      "verse": 23,
+      "text": "the men of Anathoth, one hundred twenty-eight;"
+    },
+    {
+      "verse": 24,
+      "text": "the people of Azmaveth, forty-two;"
+    },
+    {
+      "verse": 25,
+      "text": "the people of Kiriath-arim, Chephirah and Beeroth, seven hundred forty-three;"
+    },
+    {
+      "verse": 26,
+      "text": "the people of Ramah and Geba, six hundred twenty-one;"
+    },
+    {
+      "verse": 27,
+      "text": "the men of Michmas, one hundred twenty-two;"
+    },
+    {
+      "verse": 28,
+      "text": "the men of Bethel and Ai, two hundred twenty-three;"
+    },
+    {
+      "verse": 29,
+      "text": "the people of Nebo, fifty-two;"
+    },
+    {
+      "verse": 30,
+      "text": "the people of Magbish, one hundred fifty-six;"
+    },
+    {
+      "verse": 31,
+      "text": "the descendants of the other Elam, one thousand two hundred fifty-four;"
+    },
+    {
+      "verse": 32,
+      "text": "the descendants of Harim, three hundred twenty;"
+    },
+    {
+      "verse": 33,
+      "text": "the people of Lod, Hadid and Ono, seven hundred twenty-five;"
+    },
+    {
+      "verse": 34,
+      "text": "the people of Jericho, three hundred forty-five;"
+    },
+    {
+      "verse": 35,
+      "text": "the people of Senaah, three thousand six hundred thirty."
+    },
+    {
+      "verse": 36,
+      "text": "The priests: the descendants of Jedaiah, of the house of Jeshua, nine hundred seventy-three;"
+    },
+    {
+      "verse": 37,
+      "text": "the descendants of Immer, one thousand fifty-two;"
+    },
+    {
+      "verse": 38,
+      "text": "the descendants of Pashhur, one thousand two hundred forty-seven;"
+    },
+    {
+      "verse": 39,
+      "text": "the descendants of Harim, one thousand seventeen."
+    },
+    {
+      "verse": 40,
+      "text": "The Levites: the descendants of Jeshua and Kadmiel, of the line of Hodaviah, seventy-four."
+    },
+    {
+      "verse": 41,
+      "text": "The singers: the descendants of Asaph, one hundred twenty-eight."
+    },
+    {
+      "verse": 42,
+      "text": "The gatekeepers: the descendants of Shallum, Ater, Talmon, Akkub, Hatita and Shobai, one hundred thirty-nine in all."
+    },
+    {
+      "verse": 43,
+      "text": "The temple servants: the descendants of Ziha, Hasupha, Tabbaoth,"
+    },
+    {
+      "verse": 44,
+      "text": "Keros, Siaha, Padon,"
+    },
+    {
+      "verse": 45,
+      "text": "Lebanah, Hagabah, Akkub,"
+    },
+    {
+      "verse": 46,
+      "text": "Hagab, Shalmai, Hanan,"
+    },
+    {
+      "verse": 47,
+      "text": "Giddel, Gahar, Reaiah,"
+    },
+    {
+      "verse": 48,
+      "text": "Rezin, Nekoda, Gazzam,"
+    },
+    {
+      "verse": 49,
+      "text": "Uzza, Paseah, Besai,"
+    },
+    {
+      "verse": 50,
+      "text": "Asnah, Meunim, Nephusim,"
+    },
+    {
+      "verse": 51,
+      "text": "Bakbuk, Hakupha, Harhur,"
+    },
+    {
+      "verse": 52,
+      "text": "Bazluth, Mehida, Harsha,"
+    },
+    {
+      "verse": 53,
+      "text": "Barkos, Sisera, Temah,"
+    },
+    {
+      "verse": 54,
+      "text": "Neziah and Hatipha."
+    },
+    {
+      "verse": 55,
+      "text": "The descendants of Solomon's servants: the descendants of Sotai, Hassophereth, Peruda,"
+    },
+    {
+      "verse": 56,
+      "text": "Jaalah, Darkon, Giddel,"
+    },
+    {
+      "verse": 57,
+      "text": "Shephatiah, Hattil, Pochereth-hazzebaim and Ami."
+    },
+    {
+      "verse": 58,
+      "text": "All the temple servants and the descendants of Solomon's servants were three hundred ninety-two."
+    },
+    {
+      "verse": 59,
+      "text": "The following came up from Tel-melah, Tel-harsha, Cherub, Addan and Immer, but they could not show their fathers' houses or their descent, whether they belonged to Israel:"
+    },
+    {
+      "verse": 60,
+      "text": "the descendants of Delaiah, Tobiah and Nekoda, six hundred fifty-two."
+    },
+    {
+      "verse": 61,
+      "text": "Of the priests: the descendants of Habaiah, Hakkoz and Barzillai, who had taken a wife from the daughters of Barzillai the Gileadite and was called by their name."
+    },
+    {
+      "verse": 62,
+      "text": "These searched for their entries in the genealogical records, but they were not found there, so they were excluded from the priesthood as unclean."
+    },
+    {
+      "verse": 63,
+      "text": "The governor told them not to eat any of the most holy food until a priest should arise to consult the Urim and Thummim."
+    },
+    {
+      "verse": 64,
+      "text": "The whole assembly together numbered forty-two thousand three hundred sixty,"
+    },
+    {
+      "verse": 65,
+      "text": "besides their male and female servants, of whom there were seven thousand three hundred thirty-seven. They also had two hundred male and female singers."
+    },
+    {
+      "verse": 66,
+      "text": "Their horses were seven hundred thirty-six, their mules two hundred forty-five,"
+    },
+    {
+      "verse": 67,
+      "text": "their camels four hundred thirty-five, and their donkeys six thousand seven hundred twenty."
+    },
+    {
+      "verse": 68,
+      "text": "When they came to the house of the LORD in Jerusalem, some of the heads of the fathers' houses made freewill offerings for the house of God, to rebuild it on its site."
+    },
+    {
+      "verse": 69,
+      "text": "According to their ability they gave to the treasury for the work sixty-one thousand drachmas of gold, five thousand minas of silver and one hundred priests' garments."
+    },
+    {
+      "verse": 70,
+      "text": "Then the priests, the Levites, some of the people, the singers, the gatekeepers and the temple servants lived in their towns, and all Israel lived in their towns."
+    }
+  ]
+}
