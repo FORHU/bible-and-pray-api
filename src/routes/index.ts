@@ -8,6 +8,7 @@ import { createStoreRouter } from "./store.route";
 import { createVoiceOverRouter } from "./voice-over.route";
 import { createPrayerRequestRouter } from "./prayer-request.route";
 import { createCircleRouter } from "./circle.route";
+import { createHomeRouter } from "./home.route";
 
 const router = express.Router();
 
@@ -38,6 +39,7 @@ router.use("/v1/todos", todoRouter);
 router.use("/v1/bible", createBibleRouter());
 router.use("/v1", createVoiceOverRouter());
 router.use("/v1/prayers", createPrayerRequestRouter());
+router.use("/v1/home", createHomeRouter());
 router.use("/v1/circles", createCircleRouter());
 router.use("/v1", createReadingRouter());
 router.use("/v1/admin", createAdminRouter());
