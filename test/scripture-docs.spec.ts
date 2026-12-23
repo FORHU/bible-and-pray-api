@@ -75,6 +75,7 @@ const PREEXISTING_PATHS = [
   "/v1/bible/{version}/books/{book}/chapters/{chapter}/voice-overs",
   "/v1/bible/{version}/progress",
   "/v1/bible/{version}/reading",
+  "/v1/home/stats",
   "/v1/prayers/history",
   "/v1/prayers/mine",
   "/v1/prayers/requests",
@@ -113,7 +114,7 @@ const okSchema = (route: string) => doc.paths[route].get.responses["200"].conten
 describe("The OpenAPI document", () => {
   it("documents the scripture routes alongside everything that was already there", () => {
     expect(documentedPaths()).to.deep.equal(EXPECTED_PATHS);
-    expect(documentedPaths()).to.have.lengthOf(34);
+    expect(documentedPaths()).to.have.lengthOf(35);
   });
 
   it("asks for no token on any scripture route", () => {
