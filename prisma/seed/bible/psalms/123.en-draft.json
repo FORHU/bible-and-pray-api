@@ -1,0 +1,22 @@
+{
+  "book": "psalms",
+  "chapter": 123,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "A song of ascents. To you I lift up my eyes, O you who are enthroned in the heavens!"
+    },
+    {
+      "verse": 2,
+      "text": "Behold, as the eyes of servants look to the hand of their master, as the eyes of a maidservant to the hand of her mistress, so our eyes look to the LORD our God, until he has mercy on us."
+    },
+    {
+      "verse": 3,
+      "text": "Have mercy on us, LORD, have mercy on us, for we have had more than enough of contempt."
+    },
+    {
+      "verse": 4,
+      "text": "Our soul has had more than enough of the scorn of those who are at ease, of the contempt of the proud."
+    }
+  ]
+}

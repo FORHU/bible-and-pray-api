@@ -98,14 +98,17 @@ export const voiceOverRepository = (db: Db) => ({
   /**
    * A book's live recordings in [statuses] whose readers accepted recording agreement
    * [agreementVersion] and have not withdrawn it, in reading order, for its offline voice manifest.
+   * A null [agreementVersion] (testing only) leaves the agreement out of it.
    */
-  offlineBook(ref: { version: string; bookId: string }, statuses: VoiceOverStatus[], agreementVersion: string) {
+  offlineBook(ref: { version: string; bookId: string }, statuses: VoiceOverStatus[], agreementVersion: string | null) {
     return db.voiceOver.findMany({
       where: {
         ...ref,
         live: true,
         status: { in: statuses },
-        user: { recordingAgreements: { some: { version: agreementVersion, withdrawnAt: null } } },
+        ...(agreementVersion === null
+          ? {}
+          : { user: { recordingAgreements: { some: { version: agreementVersion, withdrawnAt: null } } } }),
       },
       orderBy: [{ chapter: "asc" }, { verse: "asc" }],
       include: withContributor,

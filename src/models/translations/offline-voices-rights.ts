@@ -51,6 +51,10 @@ export const offlineVoicesRights: Record<string, OfflineVoicesRights> = {
   },
   "sr-Latn-srp1865": publicDomain,
   "es-bes": publicDomain,
+  // Our own AI translations: off until their release licence is settled.
+  "en-draft": { enabled: false, pending: "Our own AI translation; its release licence is not settled yet." },
+  "ko-draft": { enabled: false, pending: "Our own AI translation; its release licence is not settled yet." },
+  "tl-draft": { enabled: false, pending: "Our own AI translation; its release licence is not settled yet." },
 };
 
 /**
@@ -76,6 +80,16 @@ export const offlineVoicesTestTranslations = (env: NodeJS.ProcessEnv): string[] 
         .split(",")
         .map(id => id.trim())
         .filter(Boolean);
+
+/**
+ * For testing only: with `OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT=true`, offline voices also include
+ * recordings whose reader has not accepted the recording agreement, so recordings made before the
+ * agreement existed can be tried offline. Honoured in development and on the dev server
+ * (`FORHU_DEV_SERVER=true`); ignored on any other server with `NODE_ENV=production`, so real users'
+ * offline voices always need their reader's agreement.
+ */
+export const offlineVoicesWithoutAgreement = (env: NodeJS.ProcessEnv): boolean =>
+  (!isProduction(env) || isDevServer(env)) && (env.OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT ?? "").trim().toLowerCase() === "true";
 
 /**
  * True for a translation whose offline voices rights were signed off, or, in development and on

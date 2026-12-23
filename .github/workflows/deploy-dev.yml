@@ -19,7 +19,22 @@ name: Deploy Dev
 #      /opt/forhu-dev/credentials/bible-and-pray.env, and is merged in at deploy time.
 #      Setting it here would override the shared value and point the app at the wrong
 #      database — which in production reads as data loss, not as a config error.
-#   4. HOST_PORT is allocated per project and must not change; see
+#   4. Push notifications sign in to Firebase WITHOUT a key by default: the API trades this
+#      host's AWS identity for a Google token (Workload Identity Federation), because the
+#      Google Cloud organisation forbids service account keys. The three settings below
+#      (FIREBASE_PROJECT_ID, FIREBASE_WORKLOAD_IDENTITY_PROVIDER, FIREBASE_SERVICE_ACCOUNT_EMAIL)
+#      default to the dev Firebase project and can be overridden by `dev` environment variables.
+#      Google Cloud needs a one-time setup (pool, AWS provider, grant); until then the API logs
+#      why sign-in failed and keeps prayers waiting. The "Verify the app answers" step prints
+#      the sign-in line, including the AWS identity to grant.
+#      A `dev` environment secret FIREBASE_SERVICE_ACCOUNT (service account JSON) still works
+#      and wins when it is a real key.
+#   5. Voice recordings go to S3 when the `dev` environment variable AUDIO_S3_BUCKET names a
+#      bucket in ap-southeast-1; unset, they stay on this host's disk (STORAGE_DIR below). The
+#      API uses this host's AWS identity (the instance role, as for Firebase), so that role needs
+#      s3:PutObject, s3:GetObject and s3:DeleteObject on arn:aws:s3:::<bucket>/verse-recordings/*.
+#      Recordings already on disk keep playing from it after the switch.
+#   6. HOST_PORT is allocated per project and must not change; see
 #      /etc/caddy/sites/00-PORTS.md on the box. APP_PORT must match PORT in src/config.ts.
 
 on:
@@ -50,9 +65,9 @@ env:
   ENV_PARAM: /forhu-dev/bible-and-pray-api/env
   SHARED_ENV: /opt/forhu-dev/credentials/bible-and-pray.env
   MERGED_ENV: /opt/forhu-dev/bible-and-pray-api.env
-  # Voice-over uploads. src/services/audio-storage.service.ts writes them to the local
-  # filesystem, so without a host directory behind it every redeploy discards the audio and
-  # leaves VoiceOver rows pointing at keys that no longer resolve.
+  # Voice-over uploads when AUDIO_S3_BUCKET is unset, and every recording made before it was
+  # set. They are written to the local filesystem, so without a host directory behind it every
+  # redeploy discards the audio and leaves VoiceOver rows pointing at keys that no longer resolve.
   STORAGE_DIR: /opt/forhu-dev/bible-and-pray-storage
 
 jobs:
@@ -119,6 +134,13 @@ jobs:
           REFRESH_TOKEN_SECRET: ${{ secrets.REFRESH_TOKEN_SECRET }}
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
           PAYMENT_WEBHOOK_SECRET: ${{ secrets.PAYMENT_WEBHOOK_SECRET }}
+          # Firebase service account JSON for push notifications (the dev Firebase project).
+          # Optional, and not needed: without a real key the API signs in without one (below).
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          # Firebase sign-in without a key (see the header). None of these is secret.
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'bible-and-pray' }}
+          FIREBASE_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.FIREBASE_WORKLOAD_IDENTITY_PROVIDER || 'projects/113828800017/locations/global/workloadIdentityPools/forhu-dev-aws/providers/aws-dev' }}
+          FIREBASE_SERVICE_ACCOUNT_EMAIL: ${{ vars.FIREBASE_SERVICE_ACCOUNT_EMAIL || 'firebase-adminsdk-fbsvc@bible-and-pray.iam.gserviceaccount.com' }}
           ACCESS_TOKEN_EXPIRY: ${{ vars.ACCESS_TOKEN_EXPIRY }}
           REFRESH_TOKEN_EXPIRY: ${{ vars.REFRESH_TOKEN_EXPIRY }}
           # Comma-separated browser origins. Unset leaves the API open to uncredentialed
@@ -133,7 +155,14 @@ jobs:
           # honoured because FORHU_DEV_SERVER=true is written below; a production deploy must
           # never write that, and without it the API ignores this setting.
           OFFLINE_VOICES_TEST_TRANSLATIONS: ${{ vars.OFFLINE_VOICES_TEST_TRANSLATIONS || '*' }}
+          # Offline voices for the team's testing also include recordings whose reader has not
+          # accepted the recording agreement (such as ones made before it existed), unless the dev
+          # environment's variable says false. Honoured only with FORHU_DEV_SERVER=true, like above.
+          OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT: ${{ vars.OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT || 'true' }}
           TZ: ${{ vars.TZ }}
+          # Private S3 bucket for voice and prayer recordings (see the header). Unset keeps them
+          # on this host's disk, as before.
+          AUDIO_S3_BUCKET: ${{ vars.AUDIO_S3_BUCKET }}
         run: |
           set -euo pipefail
           umask 077
@@ -151,11 +180,26 @@ jobs:
             printf 'AUDIO_STORAGE_DIR=/app/storage/audio\n'
           } > env.tmp
 
+          # The service account JSON spans several lines and the env file holds one per key, so
+          # it is written compacted and base64-encoded; the API accepts either form. A secret that
+          # is not a service account JSON (such as a placeholder) is left out with a notice on
+          # the run, and the API signs in without a key instead.
+          if [ -n "${FIREBASE_SERVICE_ACCOUNT:-}" ]; then
+            if account="$(printf '%s' "$FIREBASE_SERVICE_ACCOUNT" | jq -ce 'select(.private_key and .client_email and .project_id)' 2>/dev/null)" && [ -n "$account" ]; then
+              printf 'FIREBASE_SERVICE_ACCOUNT=%s\n' "$(printf '%s' "$account" | base64 -w0)" >> env.tmp
+            else
+              echo "::notice::FIREBASE_SERVICE_ACCOUNT is not a Firebase service account JSON, so it is left out and push notifications sign in without a key."
+            fi
+          fi
+
           for k in ACCESS_TOKEN_SECRET REFRESH_TOKEN_SECRET SECRET_KEY \
                    PAYMENT_WEBHOOK_SECRET PAYMENT_PROVIDER \
                    ACCESS_TOKEN_EXPIRY REFRESH_TOKEN_EXPIRY CORS_ORIGINS \
                    VOICE_OVER_MAX_BYTES VOICE_OVER_MAX_SECONDS \
-                   VOICE_OVER_FLAG_THRESHOLD OFFLINE_VOICES_TEST_TRANSLATIONS TZ; do
+                   VOICE_OVER_FLAG_THRESHOLD OFFLINE_VOICES_TEST_TRANSLATIONS \
+                   OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT TZ \
+                   FIREBASE_PROJECT_ID FIREBASE_WORKLOAD_IDENTITY_PROVIDER \
+                   FIREBASE_SERVICE_ACCOUNT_EMAIL AUDIO_S3_BUCKET; do
             v="${!k:-}"
             if [ -n "$v" ]; then printf '%s=%s\n' "$k" "$v" >> env.tmp; fi
           done
@@ -168,6 +212,12 @@ jobs:
               exit 1
             }
           done
+
+          if grep -q '^AUDIO_S3_BUCKET=' env.tmp; then
+            echo "::notice::Voice recordings go to S3 bucket ${AUDIO_S3_BUCKET}."
+          else
+            echo "::notice::AUDIO_S3_BUCKET is not set on the dev environment, so voice recordings stay on the host's disk."
+          fi
 
           echo "::notice::wrote $(grep -c . env.tmp) env keys"
 
@@ -188,6 +238,9 @@ jobs:
           set -euo pipefail
           IMAGE="${REGISTRY}/${{ env.ECR_REPOSITORY }}:${TAG}"
 
+          # The seeder runs after the migrations and before the old container is removed: it only
+          # adds rows for seeded translations and is safe to repeat, and if it fails, set -e stops
+          # the deploy here and the running API stays up on the previous image.
           COMMANDS=(
             "set -euo pipefail"
             "mkdir -p ${{ env.STORAGE_DIR }}/audio"
@@ -199,6 +252,8 @@ jobs:
             "docker image prune -af || true"
             "docker pull --platform linux/arm64 ${IMAGE}"
             "docker run --rm --platform linux/arm64 --network ${{ env.NETWORK }} --env-file ${{ env.MERGED_ENV }} --entrypoint npx ${IMAGE} prisma migrate deploy"
+            "echo '== Seeding our own Bible translations (prisma/seed/bible) =='"
+            "docker run --rm --platform linux/arm64 --network ${{ env.NETWORK }} --env-file ${{ env.MERGED_ENV }} --entrypoint node ${IMAGE} dist/scripts/seed-bible.js"
             "docker rm -f ${{ env.CONTAINER }} 2>/dev/null || true"
             "docker run -d --name ${{ env.CONTAINER }} --restart unless-stopped --platform linux/arm64 --network ${{ env.NETWORK }} --env-file ${{ env.MERGED_ENV }} -v ${{ env.STORAGE_DIR }}:/app/storage -p 127.0.0.1:${{ env.HOST_PORT }}:${{ env.APP_PORT }} ${IMAGE}"
           )
@@ -244,7 +299,9 @@ jobs:
       # The container can report "running" while the process is crash-looping inside it, so
       # the deploy is not finished until the app answers. The health route is GET /api/v1:
       # it is declared as /v1 in src/routes/index.ts, but app.ts mounts the whole router
-      # under /api, so /v1 on its own is a 404 from a perfectly healthy app.
+      # under /api, so /v1 on its own is a 404 from a perfectly healthy app. Once it answers, the
+      # app's push notification sign-in lines are printed too (whether Firebase sign-in works,
+      # and without a key, the AWS identity that Google Cloud has to trust).
       - name: Verify the app answers
         run: |
           set -euo pipefail
@@ -254,7 +311,7 @@ jobs:
             --document-name AWS-RunShellScript \
             --comment "health ${{ env.CONTAINER }}" \
             --timeout-seconds 300 \
-            --parameters '{"commands":["for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w %{http_code} http://127.0.0.1:${{ env.HOST_PORT }}/api/v1 || true); [ \"$code\" = 200 ] && { echo healthy; exit 0; }; sleep 3; done; echo \"last code: $code\"; docker logs --tail 50 ${{ env.CONTAINER }}; exit 1"]}' \
+            --parameters '{"commands":["for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w %{http_code} http://127.0.0.1:${{ env.HOST_PORT }}/api/v1 || true); [ \"$code\" = 200 ] && { echo healthy; sleep 8; docker logs ${{ env.CONTAINER }} 2>&1 | grep -E \"Firebase sign-in|Push notifications are\" | tail -n 3; exit 0; }; sleep 3; done; echo \"last code: $code\"; docker logs --tail 50 ${{ env.CONTAINER }}; exit 1"]}' \
             --query Command.CommandId --output text)
 
           STATUS=Pending

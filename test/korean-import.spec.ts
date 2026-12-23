@@ -226,7 +226,7 @@ describe("Korean translation importer", () => {
     expect(generated).to.include(`attribution: ${JSON.stringify(korKorean.attribution)}`);
     expect(generated).to.equal(fs.readFileSync("src/models/translations/kor-korean.ts", "utf8"));
     expect(translations.map(translation => translation.id)).to.deep.equal([
-      "en-asv", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "kor-korean", "sr-Latn-srp1865", "es-bes",
+      "en-asv", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "kor-korean", "sr-Latn-srp1865", "es-bes", "tl-draft",
     ]);
     expect(canonicalBooks).to.have.length(66);
   });

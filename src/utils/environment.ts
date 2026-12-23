@@ -1,5 +1,7 @@
 import { parseDurationToMs } from "./duration.util";
-import { isDevServer, offlineVoicesTestTranslations } from "../models/translations/offline-voices-rights";
+import { isDevServer, offlineVoicesTestTranslations, offlineVoicesWithoutAgreement } from "../models/translations/offline-voices-rights";
+import { parseServiceAccount } from "../services/push-sender.service";
+import { keylessConfigFromEnv, keylessConfigured } from "../services/firebase-keyless-signin";
 
 /**
  * Checks the environment before anything uses it, so a misconfigured deployment refuses to start
@@ -158,6 +160,38 @@ export function validateEnvironment(env: NodeJS.ProcessEnv): EnvironmentReport {
     const where = isDevServer(env) ? "On the dev server only" : "Development only";
     warnings.push(
       `Offline voices are on for testing in ${which} (OFFLINE_VOICES_TEST_TRANSLATIONS), whatever their rights switch says. ${where}.`,
+    );
+  }
+
+  if (given(env.OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT)) {
+    if (offlineVoicesWithoutAgreement(env)) {
+      const where = isDevServer(env) ? "On the dev server only" : "Development only";
+      warnings.push(
+        `Offline voices include recordings whose reader has not accepted the recording agreement (OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT). ${where}.`,
+      );
+    } else if (isProduction(env) && !isDevServer(env)) {
+      warnings.push("OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT is ignored in production: offline voices need the reader's agreement.");
+    }
+  }
+
+  // Push is optional: unset simply means no notifications (logged once at start by server.ts).
+  // Set but unreadable is worth a warning, because it looks configured and sends nothing.
+  const firebase = given(env.FIREBASE_SERVICE_ACCOUNT);
+  const keyless = keylessConfigFromEnv(env);
+  if (firebase) {
+    try {
+      parseServiceAccount(firebase);
+    } catch (error) {
+      warnings.push(
+        keyless.config
+          ? `${(error as Error).message} It is ignored: push notifications sign in without a key instead.`
+          : `${(error as Error).message} Push notifications are off until it is fixed.`,
+      );
+    }
+  }
+  if (!keyless.config && keylessConfigured(env)) {
+    warnings.push(
+      `Firebase sign-in without a key is missing ${keyless.missing.join(", ")}, so it is not used.`,
     );
   }
 

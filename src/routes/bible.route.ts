@@ -1,13 +1,29 @@
-import express, { Request, Response } from "express";
-import { findTranslation, findTranslationBook, publicBook, publicTranslation, ScriptureError, translations, canonicalBooks, totalVerses } from "../models/bible.model";
+import express, { NextFunction, Request, Response } from "express";
+import {
+  findTranslation,
+  findTranslationBook,
+  isSeeded,
+  publicBook,
+  seededOverrideOf,
+  publicTranslation,
+  ScriptureError,
+  translations,
+  canonicalBooks,
+  totalVerses,
+} from "../models/bible.model";
 import { getPrisma } from "../utils/prisma";
 import { handle } from "../utils/http.util";
-import { readChapter } from "../services/bible.service";
+import { readChapter, readSeededOverride } from "../services/bible.service";
 import koreanTranslation from "../models/translations/kor-korean";
 import { koreanBibleService } from "../services/korean-bible.service";
 
-/** Scripture at the pinned revision never changes, so browsers may keep it for a day. */
+/**
+ * Scripture at the pinned revision never changes, so browsers may keep it for a day. A seeded
+ * translation gains chapters as they are seeded, so browsers must check it each time (304 via the
+ * ETag).
+ */
 function send(res: Response, body: unknown, cacheControl = "public, max-age=86400") {
+  if (res.locals.seeded === true) cacheControl = "no-cache";
   return res.set("Cache-Control", cacheControl).json(body);
 }
 
@@ -42,7 +58,12 @@ async function voicedByVersion() {
   return new Map(counts.map(row => [row.version, row._count._all]));
 }
 
-export function createBibleRouter(read = readChapter, progress = voicedByVersion, korean = koreanBibleService) {
+export function createBibleRouter(
+  read = readChapter,
+  progress = voicedByVersion,
+  korean = koreanBibleService,
+  seeded = readSeededOverride,
+) {
   const router = express.Router();
   // The list grows when a translation is admitted: browsers check it each time (304 via the ETag).
   const catalogue = translations.map(publicTranslation);
@@ -51,9 +72,11 @@ export function createBibleRouter(read = readChapter, progress = voicedByVersion
     const counts = await progress();
     return send(res, catalogue.map(version => ({ ...version, totalVerses, voicedVerses: counts.get(version.id) ?? 0 })), "no-cache");
   }));
-  router.param("version", (_, res, next, value) => {
-    if (findTranslation(value)) return next();
-    res.status(404).json({ message: "Version not found." });
+  router.param("version", (req: Request, res: Response, next: NextFunction, value: string) => {
+    const translation = findTranslation(value);
+    if (!translation) return void res.status(404).json({ message: "Version not found." });
+    if (isSeeded(translation)) res.locals.seeded = true;
+    next();
   });
   router.get("/:version/books", async (req, res) => {
     const translation = findTranslation(req.params.version)!;
@@ -83,14 +106,19 @@ export function createBibleRouter(read = readChapter, progress = voicedByVersion
       if (!entry || chapter > entry.chapters) throw new ScriptureError(404, "Book or chapter not found.");
 
       const ref = { version, book, chapter };
-      if (version === koreanTranslation.id) {
+      // An overridden translation's chapters change as chapters are seeded, so browsers check them each time.
+      if (seededOverrideOf(version)) res.locals.seeded = true;
+      // Our seeded text overrides the translation's own text wherever we have the chapter. `read`
+      // does this itself; Korean is read from its provisioned source here, so it is checked here.
+      const overridden = version === koreanTranslation.id ? await seeded(ref) : null;
+      if (overridden === null && version === koreanTranslation.id) {
         const koreanChapter = await korean.chapter(book, chapter);
         if (verse === undefined) return send(res, { ...ref, ...koreanChapter });
         const found = koreanChapter.verses.find(item => item.verse === verse);
         if (!found) throw new ScriptureError(404, "Verse not found in Korean source numbering.");
         return send(res, { ...ref, referenceSystem: "source", sourceRevision: koreanChapter.sourceRevision, ...found });
       }
-      const verses = await read(ref);
+      const verses = overridden ?? await read(ref);
       if (verse === undefined) return send(res, { ...ref, verses });
       const found = verses.find(item => item.verse === verse);
       if (!found) throw new ScriptureError(404, "Verse not found.");

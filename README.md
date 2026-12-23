@@ -155,7 +155,7 @@ Copy-Item .env.example .env
 - `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` — Redis connection.
 - `MAILER_*` — SMTP transport settings.
 - `AUDIO_STORAGE_DIR` — directory for local verse recordings. Default `storage/audio` (git-ignored).
-- `AUDIO_S3_BUCKET` — set this and `AWS_REGION` in the API environment to store new verse recordings in a private S3 bucket. Restart the API after changing these settings. Each uploaded file gets a `verse-recordings/<uuid>.wav` or `.m4a` object key, saved alongside its verse and contributor in PostgreSQL. Keep the bucket configured for playback.
+- `AUDIO_S3_BUCKET` — set this and `AWS_REGION` in the API environment to store new verse recordings in a private S3 bucket. On the dev server, set the `dev` environment variable `AUDIO_S3_BUCKET` in GitHub; the dev deploy passes it on (and already sets `AWS_REGION`), and leaving it unset keeps recordings on the host's disk. Restart the API after changing these settings. Each uploaded file gets a `verse-recordings/<uuid>.wav` or `.m4a` object key, saved alongside its verse and contributor in PostgreSQL. Keep the bucket configured for playback.
 
 The API uses the AWS SDK credential chain. Use an AWS profile locally or a workload role in deployment. Give that identity `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` on `arn:aws:s3:::YOUR-BUCKET/verse-recordings/*`.
 
@@ -314,6 +314,26 @@ chapter, and writes its translation file; then add that file to `src/models/tran
 Read the book names in the written file: the check does not catch character-set damage. Two
 repairs were approved one text at a time and live in `sources.ts`: Arabic's single merged row
 (Acts 15:25-26, served as verse 25) and Serbian's garbled letters (è, æ, ð for č, ć, đ).
+
+**Seeded translations** are text we keep ourselves, in `prisma/seed/bible/<book id>/<chapter>.<translation id>.json`
+(one folder per book, one file per chapter per translation: `{ "book", "chapter", "verses": [{ "verse", "text" }] }`).
+Verses run 1, 2, 3... with no gaps, except the verses the Greek Nestle 1904 text does not have (Matthew 17:21, 18:11 and
+23:14, Romans 16:24 and others, listed in `omittedVerses` in `src/scripts/admission/bible-seed.ts`), which a chapter may leave out.
+Their translation file says `source: "seeded"` and carries the `revision` its files give; `yarn translation:seed --check`
+checks every file and prints the right revision when it differs, and `yarn translation:seed` writes the rows to
+`bible_chapters` (safe to run again; changed text gets a new revision and new rows). The dev deploy runs it by
+itself after the migrations (`node dist/scripts/seed-bible.js`); if it fails, the deploy stops and the running API stays as it was. A chapter that was not seeded
+yet is served from the translation's `fallback`, a published translation read the usual way: its saved rows first,
+otherwise the provider, and what the provider sends is saved under the fallback's own id (never under the seeded
+id). The drafts fall back to `en-asv` (English and our Tagalog; the app has no other Tagalog translation) and `kor-korean`
+(Korean). A seeded translation with no `fallback` answers 404 ("not translated yet") for such a chapter. Our English and Korean text (`en-draft`, `ko-draft`,
+listed in `src/models/translations/override-sources.ts`; not in `/versions` and not routable on their own) is served inside
+`en-asv` and `kor-korean` instead (`src/models/translations/seeded-overrides.ts`, since 2026-12-20): a chapter we have
+seeded replaces that translation's text, every other chapter is its own, and its credit line says some chapters are
+our own translation. Readers see one English and one Korean entry. Our Tagalog text (`tl-draft`, Filipino since 2026-12-20, following the BibleNpray translation prompts) is listed under
+Tagalog, where the app has no other translation. They hold Genesis 1 to 50, Exodus 1 to 40, Leviticus 1 to 27, Numbers 1 to 36, Deuteronomy 1 to 34, Joshua 1 to 24, Judges 1 to 21, Ruth 1 to 4, 1 Samuel 2 to 11 and 13 to 31, 2 Samuel 1 to 24, 1 Kings 1, 2, 4 to 12, 14 to 19 and 21, 2 Kings 1, 3, 5 to 8, 10 to 12, 14, 16, 23 and 25, 1 Chronicles 1, 5, 6, 8 to 12, 14 to 18 and 22 to 29, 2 Chronicles 1 to 5, 7 to 9, 11, 14, 16, 18, 19, 21, 23 to 33 and 35, Ezra 1 to 3 and 5 to 9, Nehemiah 1, 2, 4, 5, 7 and 10 to 12, Esther 1, 4 to 8 and 10, Job 1 to 42, Psalms 1 to 150, Proverbs 1 to 31, Ecclesiastes 1 to 12, Song of Solomon 1 to 8, Isaiah 1 to 4, Jeremiah 1 to 52, Lamentations 1 to 5, Ezekiel 1 to 48, Daniel 1 to 12, Hosea 1 to 14, Joel 1 to 3, Amos 1 to 9, Obadiah 1, Jonah 1 to 4, Micah 1 to 7, Nahum 1 to 3, Habakkuk 1 to 3, Zephaniah 1 to 3, Haggai 1 to 2, Zechariah 1 to 14, Malachi 1 to 4, Matthew 1 to 28, Mark 1 to 16, Luke 1 to 24, John 1 to 21, Acts 1 to 28, Romans 1 to 16, 1 Corinthians 1 to 16, 2 Corinthians 1 to 13, Galatians 1 to 6, Ephesians 1 to 6, Philippians 1 to 4, Colossians 1 to 4, 1 Thessalonians 1 to 5, 2 Thessalonians 1 to 3, 1 Timothy 1 to 6, 2 Timothy 1 to 4, Titus 1 to 3, Philemon, Hebrews 1 to 13, James 1 to 5, 1 Peter 1 to 5, 2 Peter 1 to 3, 1 John 1 to 5, 2 John, 3 John, Jude and Revelation 1 to 22 for now. Offline voices are
+off for `tl-draft` until its release licence is settled; recordings already made on an overridden chapter were read
+from the old text.
 
 | Method | Path (under `/api`) | Auth | What it does |
 | ------ | ------------------- | ---- | ------------ |

@@ -79,6 +79,9 @@ model User {
   circlePrayerSaves CirclePrayerSave[] @relation("CirclePrayerSaveUser")
   circleActivities CircleActivity[] @relation("CircleActivityActor")
   circleReadingSelectionsSet CircleReadingSelection[] @relation("CircleReadingSelectionSetBy")
+  deviceTokens DeviceToken[]
+  notificationSettings NotificationSettings?
+  notificationsReceived NotificationOutbox[] @relation("NotificationRecipient")
 
   @@index([churchId])
   @@map("users")
@@ -696,4 +699,96 @@ model CircleReadingSelection {
 
   @@index([circleId, createdAt])
   @@map("circle_reading_selections")
+}
+
+enum DevicePlatform {
+  android
+  ios
+
+  @@map("device_platform")
+}
+
+/// A phone's Firebase Cloud Messaging token, owned by whoever signed in on that phone last.
+/// The token is unique: when another account signs in on the same phone, the row moves to it,
+/// so a shared phone never gets the previous account's notifications. `locale` is the app's
+/// language on that phone, used to write the notification text.
+model DeviceToken {
+  id         String         @id @default(uuid()) @db.Uuid
+  userId     String         @map("user_id") @db.Uuid
+  token      String         @unique
+  platform   DevicePlatform
+  locale     String         @default("en")
+  appVersion String?        @map("app_version")
+  lastSeenAt DateTime       @default(now()) @map("last_seen_at")
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([lastSeenAt])
+  @@map("device_tokens")
+}
+
+/// One account's notification choices. Times are local wall-clock "HH:mm" in `timeZone`; the
+/// `*NextAt` columns hold the next send in UTC, precomputed so the per-minute job only reads due
+/// rows. Reading reminders start off; prayer notifications start on.
+model NotificationSettings {
+  userId             String    @id @map("user_id") @db.Uuid
+  timeZone           String    @default("UTC") @map("time_zone")
+  morningEnabled     Boolean   @default(false) @map("morning_enabled")
+  morningTime        String    @default("07:00") @map("morning_time")
+  morningNextAt      DateTime? @map("morning_next_at")
+  eveningEnabled     Boolean   @default(false) @map("evening_enabled")
+  eveningTime        String    @default("20:00") @map("evening_time")
+  eveningNextAt      DateTime? @map("evening_next_at")
+  prayerEnabled      Boolean   @default(true) @map("prayer_enabled")
+  /// When the app showed the one-time "turn on reminders?" prompt after the first chapter.
+  reminderPromptedAt DateTime? @map("reminder_prompted_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([morningNextAt])
+  @@index([eveningNextAt])
+  @@map("notification_settings")
+}
+
+enum NotificationKind {
+  prayer_wall
+  circle_prayer
+
+  @@map("notification_kind")
+}
+
+enum NotificationStatus {
+  pending
+  sent
+  skipped
+
+  @@map("notification_status")
+}
+
+/// "Someone prayed for your request", written in the same transaction as the prayer so a push
+/// that fails can never fail the prayer. The send job groups pending rows per recipient and
+/// request: the first goes out at once, later ones as one summary at most every 30 minutes, and
+/// none during the recipient's quiet hours (10 PM to 7 AM local), which end in one summary.
+/// `actorName` is a snapshot of the name shown (null when the account has none, sent as "Someone");
+/// the request's title is never stored or sent.
+model NotificationOutbox {
+  id          String             @id @default(uuid()) @db.Uuid
+  recipientId String             @map("recipient_id") @db.Uuid
+  kind        NotificationKind
+  requestId   String             @map("request_id") @db.Uuid
+  circleId    String?            @map("circle_id") @db.Uuid
+  actorName   String?            @map("actor_name")
+  status      NotificationStatus @default(pending)
+  createdAt   DateTime           @default(now()) @map("created_at")
+  sentAt      DateTime?          @map("sent_at")
+
+  recipient User @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([recipientId, requestId, sentAt])
+  @@map("notification_outbox")
 }

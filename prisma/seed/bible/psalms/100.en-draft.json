@@ -1,0 +1,26 @@
+{
+  "book": "psalms",
+  "chapter": 100,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "A psalm for thanksgiving. Shout aloud to the LORD, all the earth."
+    },
+    {
+      "verse": 2,
+      "text": "Serve the LORD with gladness; come before him with joyful singing."
+    },
+    {
+      "verse": 3,
+      "text": "Know that the LORD, he is God; it is he who made us, and we are his; we are his people and the sheep of his pasture."
+    },
+    {
+      "verse": 4,
+      "text": "Enter his gates with thanksgiving, his courts with praise; give thanks to him; bless his name."
+    },
+    {
+      "verse": 5,
+      "text": "For the LORD is good; his steadfast love endures forever, and his faithfulness to all generations."
+    }
+  ]
+}

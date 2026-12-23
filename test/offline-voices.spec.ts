@@ -9,7 +9,7 @@ import { jsonBody } from "../src/middleware/body.middleware";
 import { ChapterRef, publicTranslation, translations, Verse } from "../src/models/bible.model";
 import { StoreError, StoreErrors } from "../src/models/store.model";
 import { RECORDING_AGREEMENT } from "../src/models/recording-agreement";
-import { offlineVoicesEnabled, offlineVoicesRights } from "../src/models/translations/offline-voices-rights";
+import { offlineVoicesEnabled, offlineVoicesRights, offlineVoicesWithoutAgreement } from "../src/models/translations/offline-voices-rights";
 import { VoiceOverError } from "../src/models/voice-over.model";
 import { validateEnvironment } from "../src/utils/environment";
 import { createStoreRouter, manifestLimiter } from "../src/routes/store.route";
@@ -113,13 +113,29 @@ describe("Offline voices rights switch", () => {
     expect(devServer.some(w => w.includes("every translation") && w.includes("On the dev server only"))).to.equal(true);
   });
 
+  it("leaves the agreement out of offline voices only in development or on the dev server", () => {
+    const on = { OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT: "true" };
+    expect(offlineVoicesWithoutAgreement({ NODE_ENV: "development", ...on })).to.equal(true);
+    expect(offlineVoicesWithoutAgreement({ NODE_ENV: "production", FORHU_DEV_SERVER: "true", ...on })).to.equal(true);
+    expect(offlineVoicesWithoutAgreement({ NODE_ENV: "production", ...on })).to.equal(false);
+    expect(offlineVoicesWithoutAgreement({ NODE_ENV: "production", FORHU_DEV_SERVER: "true", OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT: "false" })).to.equal(false);
+    expect(offlineVoicesWithoutAgreement({ NODE_ENV: "development" })).to.equal(false);
+
+    const devServer = validateEnvironment({ NODE_ENV: "production", FORHU_DEV_SERVER: "true", ...on }).warnings;
+    expect(devServer.some(w => w.includes("not accepted the recording agreement") && w.includes("On the dev server only"))).to.equal(true);
+    const ignored = validateEnvironment({ NODE_ENV: "production", ...on }).warnings;
+    expect(ignored.some(w => w.includes("OFFLINE_VOICES_TEST_WITHOUT_AGREEMENT is ignored in production"))).to.equal(true);
+  });
+
   it("treats an unknown translation as off", () => {
     expect(offlineVoicesEnabled("xx-unknown", {})).to.equal(false);
   });
 
   it("tells clients whether a translation offers offline voices", () => {
     for (const translation of translations) {
-      expect(publicTranslation(translation), translation.id).to.include({ offlineVoices: translation.id !== "kor-korean" });
+      // Korean waits on a lawyer's review; our own seeded translations wait on their release licence.
+      const pending = translation.id === "kor-korean" || translation.source === "seeded";
+      expect(publicTranslation(translation), translation.id).to.include({ offlineVoices: !pending });
     }
   });
 });
@@ -163,7 +179,7 @@ describeDb("Offline voices", ({ db }) => {
   /** [userId] accepts the current recording agreement. */
   const agree = (userId: string) => db().recordingAgreement.create({ data: { userId, version: RECORDING_AGREEMENT.version } });
 
-  const setup = ({ transcode = fakeTranscoder() as Transcoder | null, rightsOn = enabled } = {}) => {
+  const setup = ({ transcode = fakeTranscoder() as Transcoder | null, rightsOn = enabled, requireAgreement = true } = {}) => {
     const original = tempStorage();
     const offline = tempStorage();
     const voiceOvers = createVoiceOverService({
@@ -173,8 +189,9 @@ describeDb("Offline voices", ({ db }) => {
       readChapter,
       transcode,
       offlineVoicesEnabled: rightsOn,
+      requireAgreement,
     });
-    const voices = createOfflineVoiceService({ db, offlineVoicesEnabled: rightsOn });
+    const voices = createOfflineVoiceService({ db, offlineVoicesEnabled: rightsOn, requireAgreement });
     return { voiceOvers, voices, originalFiles: original.files, offlineFiles: offline.files };
   };
 
@@ -366,10 +383,10 @@ describeDb("Offline voices", ({ db }) => {
       expect(error).to.include({ status: 409, code: "offline_voices_unavailable" });
     });
 
-    it("offers every real translation but Korean", async () => {
+    it("offers every real translation but Korean and our own seeded ones", async () => {
       const voices = createOfflineVoiceService({ db });
       for (const translation of translations) {
-        if (translation.id === "kor-korean") {
+        if (translation.id === "kor-korean" || translation.source === "seeded") {
           const error = await rejection(voices.manifest("genesis", translation.id));
           expect(error.code, translation.id).to.equal("offline_voices_unavailable");
         } else {
@@ -443,6 +460,15 @@ describeDb("Offline voices", ({ db }) => {
       await voiceOvers.acceptAgreement(notYet.id, RECORDING_AGREEMENT.version);
       expect((await voices.manifest("genesis", "en-asv")).items.map(i => i.id)).to.deep.equal([kept.id, waiting.id]);
       expect(await voiceOvers.audio(waiting.id, "offline")).to.not.equal(null);
+    });
+
+    it("with the dev test setting, includes recordings whose reader has not agreed", async () => {
+      const { voiceOvers, voices } = setup({ requireAgreement: false });
+      const reader = await createUser(db());
+      const created = await voiceOvers.submit({ userId: reader.id, ...genesis(1), audio: wav(2000) });
+
+      expect((await voices.manifest("genesis", "en-asv")).items.map(i => i.id)).to.deep.equal([created.id]);
+      expect(await voiceOvers.audio(created.id, "offline")).to.not.equal(null);
     });
 
     it("takes a reader's recordings out of offline downloads when they withdraw, and back when they agree again", async () => {

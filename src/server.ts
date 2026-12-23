@@ -1,6 +1,8 @@
 // src/server.ts
 import prayers from "./services/prayer-request.service";
 import voiceOvers from "./services/voice-over.service";
+import notifications, { usePushSender } from "./services/notification.service";
+import { pushSenderFromEnv } from "./services/push-sender.service";
 import app from "./app";
 
 import { PORT } from "./config";
@@ -67,6 +69,37 @@ const start = async () => {
   const offlineCopyTimer = setInterval(retryOfflineCopies, 10 * 60_000);
   offlineCopyTimer.unref();
 
+  // Push notifications: reading reminders and "someone prayed for your request", every minute.
+  // Without a way to sign in to Firebase (a service account key, or the keyless settings) nothing
+  // is sent, but settings and queued prayers still save.
+  const push = pushSenderFromEnv(process.env);
+  usePushSender(push.sender);
+  if (push.problem) console.warn(`Push notifications are off: ${push.problem}.`);
+  // One line on whether Firebase sign-in works (and, without a key, which AWS identity it signs
+  // in as, which the Google Cloud setup grants). Deploy Dev prints it after the health check.
+  push
+    .checkSignIn?.()
+    .then((line) => console.log(line))
+    .catch(() => undefined);
+  let notifying = false;
+  async function sendDueNotifications() {
+    if (notifying) return;
+    notifying = true;
+    try {
+      await notifications.runDue();
+    } catch (error) {
+      console.error("Sending notifications failed", error);
+    } finally {
+      notifying = false;
+    }
+  }
+  const notificationTimer = setInterval(sendDueNotifications, 60_000);
+  notificationTimer.unref();
+  const notificationCleanupTimer = setInterval(() => {
+    notifications.cleanUp().catch((error) => console.error("Notification cleanup failed", error));
+  }, 60 * 60_000);
+  notificationCleanupTimer.unref();
+
   let isShuttingDown = false;
 
   const shutdown = async (signal: string) => {
@@ -74,6 +107,8 @@ const start = async () => {
     isShuttingDown = true;
     clearInterval(cleanupTimer);
     clearInterval(offlineCopyTimer);
+    clearInterval(notificationTimer);
+    clearInterval(notificationCleanupTimer);
 
     console.log(`Received ${signal}; shutting down.`);
     try {
