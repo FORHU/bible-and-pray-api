@@ -69,14 +69,28 @@ jobs:
           # installed from a git URL and no submodule, so the token is not left in .git/config.
           persist-credentials: false
 
+      - name: Restore the cached Korean source
+        # The source is pinned to one commit and checked by size and SHA-256 below, so a cached
+        # copy is byte-for-byte the same file. Once cached, CI does not depend on the outside host.
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/bible-sources
+          key: kor-korean-osis-fa55e0dcd7ee1dd3cced563b1e3108c01c6bd774f095a3e773996c4b0a2e7f24
+
       - name: Download and verify the pinned Korean source
         shell: bash
         run: |
           set -euo pipefail
-          source_path="$RUNNER_TEMP/kor-korean.osis.xml"
-          curl --fail --location --silent --show-error \
-            "https://raw.githubusercontent.com/seven1m/open-bibles/68b2745a4373/kor-korean.osis.xml" \
-            --output "$source_path"
+          source_dir="$HOME/.cache/bible-sources"
+          source_path="$source_dir/kor-korean.osis.xml"
+          mkdir -p "$source_dir"
+          if [[ ! -s "$source_path" ]]; then
+            curl --fail --location --silent --show-error \
+              --retry 5 --retry-all-errors --retry-delay 2 \
+              --connect-timeout 20 --max-time 180 \
+              "https://raw.githubusercontent.com/seven1m/open-bibles/68b2745a4373/kor-korean.osis.xml" \
+              --output "$source_path"
+          fi
 
           actual_size="$(wc -c < "$source_path" | tr -d '[:space:]')"
           if [[ "$actual_size" != "5789781" ]]; then
