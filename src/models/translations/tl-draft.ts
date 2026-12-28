@@ -79,7 +79,7 @@ const names = [
 export default defineTranslation(
   {
     id: "tl-draft",
-    revision: "69f7a33908cd",
+    revision: "80571f83f73b",
     name: "Tagalog draft translation",
     abbreviation: "TL-DRAFT",
     language: "Tagalog",
