@@ -110,6 +110,30 @@ export function readSeedFolder(root: string): SeedChapter[] {
   return chapters;
 }
 
+/** True for first-party OAT seed editions (`ko-oat`, future `en-oat`, `tl-oat`). */
+export const isOatTranslationId = (id: string) => /^[a-z]{2,3}-oat$/.test(id);
+
+/**
+ * Reads both legacy seeded translations (`bibleRoot`, e.g. `prisma/seed/bible`) and standalone
+ * OAT translations (`oatRoot`, e.g. `prisma/seed/oat`), enforcing strict folder separation so OAT
+ * files can never be placed under `prisma/seed/bible/` or vice versa.
+ */
+export function readSeedRoots({ bibleRoot, oatRoot }: { bibleRoot: string; oatRoot: string }): SeedChapter[] {
+  const bibleChapters = readSeedFolder(bibleRoot);
+  for (const chapter of bibleChapters) {
+    if (isOatTranslationId(chapter.translation)) {
+      throw new SeedError(`${chapter.file}: OAT translation "${chapter.translation}" must live in prisma/seed/oat/, not prisma/seed/bible/`);
+    }
+  }
+  const oatChapters = readSeedFolder(oatRoot);
+  for (const chapter of oatChapters) {
+    if (!isOatTranslationId(chapter.translation)) {
+      throw new SeedError(`${chapter.file}: non-OAT translation "${chapter.translation}" must live in prisma/seed/bible/, not prisma/seed/oat/`);
+    }
+  }
+  return [...bibleChapters, ...oatChapters];
+}
+
 const bookOrder = new Map(canonicalBooks.map(book => [book.id, book.order]));
 
 /**
@@ -149,7 +173,7 @@ export function planSeed(chapters: SeedChapter[], translations: SeedTranslation[
   for (const translation of translations.filter(item => item.source === "seeded")) {
     const own = byId.get(translation.id) ?? [];
     if (own.length === 0) {
-      problems.push(`${translation.id}: no seed files in prisma/seed/bible`);
+      problems.push(`${translation.id}: no seed files in ${isOatTranslationId(translation.id) ? "prisma/seed/oat" : "prisma/seed/bible"}`);
       continue;
     }
     const revision = seedRevision(own);

@@ -4,9 +4,10 @@ import os from "os";
 import path from "path";
 import { describe, it } from "mocha";
 import { allTranslations, overrideSources } from "../src/models/bible.model";
-import { planSeed, readSeedFolder, SeedError, seedRevision } from "../src/scripts/admission/bible-seed";
+import { planSeed, readSeedFolder, readSeedRoots, SeedError, seedRevision } from "../src/scripts/admission/bible-seed";
 
 const SEED_ROOT = path.resolve(__dirname, "../prisma/seed/bible");
+const OAT_SEED_ROOT = path.resolve(__dirname, "../prisma/seed/oat");
 
 /** A throwaway seed folder holding [files] (path under the root → contents). */
 function folder(files: Record<string, unknown>) {
@@ -26,12 +27,33 @@ const chapter = (book: string, number: number, texts: string[]) => ({
 
 describe("Bible seed files", () => {
   it("match every seeded translation, with the revision each translation declares", () => {
-    const plans = planSeed(readSeedFolder(SEED_ROOT), allTranslations);
+    const plans = planSeed(readSeedRoots({ bibleRoot: SEED_ROOT, oatRoot: OAT_SEED_ROOT }), allTranslations);
     const seeded = allTranslations.filter(translation => translation.source === "seeded").map(translation => translation.id);
     expect(plans.map(plan => plan.id)).to.deep.equal(seeded);
     for (const plan of plans) {
-      expect(plan.chapters.map(item => `${item.book} ${item.chapter}`)).to.include.members(["job 28", "job 41", "romans 8"]);
+      const refs = plan.chapters.map(item => `${item.book} ${item.chapter}`);
+      if (plan.id === "ko-oat") {
+        expect(refs).to.include.members(["genesis 1", "genesis 5", "genesis 6", "genesis 10"]);
+      } else {
+        expect(refs).to.include.members(["job 28", "job 41", "romans 8"]);
+      }
     }
+  });
+
+  it("keep OAT seed files strictly separated from prisma/seed/bible", () => {
+    const valid = readSeedRoots({
+      bibleRoot: folder({ "job/28.ko-draft.json": chapter("job", 28, ["a"]) }),
+      oatRoot: folder({ "genesis/1.ko-oat.json": chapter("genesis", 1, ["b"]) }),
+    });
+    expect(valid.map(item => item.translation)).to.deep.equal(["ko-draft", "ko-oat"]);
+    expect(() => readSeedRoots({
+      bibleRoot: folder({ "genesis/1.ko-oat.json": chapter("genesis", 1, ["b"]) }),
+      oatRoot: folder({}),
+    })).to.throw(SeedError, "must live in prisma/seed/oat/");
+    expect(() => readSeedRoots({
+      bibleRoot: folder({}),
+      oatRoot: folder({ "job/28.ko-draft.json": chapter("job", 28, ["a"]) }),
+    })).to.throw(SeedError, "must live in prisma/seed/bible/");
   });
 
   it("keep Job 28 at 28 verses, Job 41 at 34 and Romans 8 at 39 in every override source", () => {
