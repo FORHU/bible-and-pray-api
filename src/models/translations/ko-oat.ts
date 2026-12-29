@@ -84,7 +84,7 @@ const books: BookRow[] = [
 export default defineTranslation(
   {
     id: "ko-oat",
-    revision: "1d0d026d3225",
+    revision: "6a4aef7b5fab",
     name: "Bible: OAT",
     abbreviation: "OAT",
     language: "한국어",
