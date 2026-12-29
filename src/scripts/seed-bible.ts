@@ -22,9 +22,10 @@ import path from "path";
 import { allTranslations } from "../models/bible.model";
 import { createChapterRepository } from "../repositories/bible.repository";
 import { connectToDatabase, disconnectFromDatabase, getPrisma } from "../utils/prisma";
-import { planSeed, readSeedFolder, SeedError, SeedPlan } from "./admission/bible-seed";
+import { planSeed, readSeedRoots, SeedError, SeedPlan } from "./admission/bible-seed";
 
 const SEED_ROOT = path.resolve(__dirname, "../../prisma/seed/bible");
+const OAT_SEED_ROOT = path.resolve(__dirname, "../../prisma/seed/oat");
 
 /** Host and database name only, for the log: never the credentials. */
 function describeDatabase(url: string | undefined) {
@@ -41,7 +42,7 @@ async function main() {
   const checkOnly = process.argv.slice(2).includes("--check");
   let plans: SeedPlan[];
   try {
-    plans = planSeed(readSeedFolder(SEED_ROOT), allTranslations);
+    plans = planSeed(readSeedRoots({ bibleRoot: SEED_ROOT, oatRoot: OAT_SEED_ROOT }), allTranslations);
   } catch (error) {
     if (!(error instanceof SeedError)) throw error;
     console.error(`Seed files failed the check:\n${error.message}`);

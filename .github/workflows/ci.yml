@@ -160,6 +160,9 @@ jobs:
         # Non-mutating: `lint` has no --fix (that is `lint:fix`). Fails on errors, not warnings.
         run: yarn lint
 
+      - name: Validate seeded Bible and OAT chapters
+        run: yarn translation:seed --check
+
       - name: Run the test suite
         shell: bash
         # The suite runs ONCE. Mocha reports a misconfigured test database as pending rather
