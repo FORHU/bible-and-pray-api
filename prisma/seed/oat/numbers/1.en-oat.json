@@ -1,0 +1,222 @@
+{
+  "book": "numbers",
+  "chapter": 1,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "The LORD spoke to Moses in the wilderness of Sinai, in the tent of meeting, on the first day of the second month of the second year after they came out of the land of Egypt, saying:"
+    },
+    {
+      "verse": 2,
+      "text": "\"Take a census of the whole Israelite community by their clans and ancestral houses, listing every male individually by name."
+    },
+    {
+      "verse": 3,
+      "text": "You and Aaron are to count all the men in Israel twenty years old and older who are able to serve in the army, organized by their divisions."
+    },
+    {
+      "verse": 4,
+      "text": "One man from each tribe, the head of his ancestral house, is to assist you."
+    },
+    {
+      "verse": 5,
+      "text": "These are the names of the men who will stand with you: from Reuben, Elizur son of Shedeur;"
+    },
+    {
+      "verse": 6,
+      "text": "from Simeon, Shelumiel son of Zurishaddai;"
+    },
+    {
+      "verse": 7,
+      "text": "from Judah, Nahshon son of Amminadab;"
+    },
+    {
+      "verse": 8,
+      "text": "from Issachar, Nethanel son of Zuar;"
+    },
+    {
+      "verse": 9,
+      "text": "from Zebulun, Eliab son of Helon;"
+    },
+    {
+      "verse": 10,
+      "text": "from the sons of Joseph: from Ephraim, Elishama son of Ammihud, and from Manasseh, Gamaliel son of Pedahzur;"
+    },
+    {
+      "verse": 11,
+      "text": "from Benjamin, Abidan son of Gideoni;"
+    },
+    {
+      "verse": 12,
+      "text": "from Dan, Ahiezer son of Ammishaddai;"
+    },
+    {
+      "verse": 13,
+      "text": "from Asher, Pagiel son of Ochran;"
+    },
+    {
+      "verse": 14,
+      "text": "from Gad, Eliasaph son of Deuel;"
+    },
+    {
+      "verse": 15,
+      "text": "from Naphtali, Ahira son of Enan.\""
+    },
+    {
+      "verse": 16,
+      "text": "These were the leaders summoned from the community, the chiefs of their ancestral tribes, the heads of the clans of Israel."
+    },
+    {
+      "verse": 17,
+      "text": "Moses and Aaron took these men who had been designated by name,"
+    },
+    {
+      "verse": 18,
+      "text": "and on the first day of the second month they gathered the whole community together. They registered themselves according to their clans and ancestral houses, listing every male twenty years old and older individually by name,"
+    },
+    {
+      "verse": 19,
+      "text": "just as the LORD had commanded Moses. So he counted them in the wilderness of Sinai."
+    },
+    {
+      "verse": 20,
+      "text": "From the descendants of Reuben, Israel's firstborn, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed individually by name:"
+    },
+    {
+      "verse": 21,
+      "text": "those counted from the tribe of Reuben numbered 46,500."
+    },
+    {
+      "verse": 22,
+      "text": "From the descendants of Simeon, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed individually by name:"
+    },
+    {
+      "verse": 23,
+      "text": "those counted from the tribe of Simeon numbered 59,300."
+    },
+    {
+      "verse": 24,
+      "text": "From the descendants of Gad, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 25,
+      "text": "those counted from the tribe of Gad numbered 45,650."
+    },
+    {
+      "verse": 26,
+      "text": "From the descendants of Judah, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 27,
+      "text": "those counted from the tribe of Judah numbered 74,600."
+    },
+    {
+      "verse": 28,
+      "text": "From the descendants of Issachar, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 29,
+      "text": "those counted from the tribe of Issachar numbered 54,400."
+    },
+    {
+      "verse": 30,
+      "text": "From the descendants of Zebulun, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 31,
+      "text": "those counted from the tribe of Zebulun numbered 57,400."
+    },
+    {
+      "verse": 32,
+      "text": "From the sons of Joseph: from the descendants of Ephraim, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 33,
+      "text": "those counted from the tribe of Ephraim numbered 40,500."
+    },
+    {
+      "verse": 34,
+      "text": "From the descendants of Manasseh, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 35,
+      "text": "those counted from the tribe of Manasseh numbered 32,200."
+    },
+    {
+      "verse": 36,
+      "text": "From the descendants of Benjamin, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 37,
+      "text": "those counted from the tribe of Benjamin numbered 35,400."
+    },
+    {
+      "verse": 38,
+      "text": "From the descendants of Dan, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 39,
+      "text": "those counted from the tribe of Dan numbered 62,700."
+    },
+    {
+      "verse": 40,
+      "text": "From the descendants of Asher, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 41,
+      "text": "those counted from the tribe of Asher numbered 41,500."
+    },
+    {
+      "verse": 42,
+      "text": "From the descendants of Naphtali, registered by their clans and ancestral houses, every male twenty years old and older able to serve in the army was listed by name:"
+    },
+    {
+      "verse": 43,
+      "text": "those counted from the tribe of Naphtali numbered 53,400."
+    },
+    {
+      "verse": 44,
+      "text": "These were the men counted by Moses, Aaron, and the twelve leaders of Israel, each representing his ancestral house."
+    },
+    {
+      "verse": 45,
+      "text": "All the Israelites twenty years old and older who were able to serve in the army were counted by their ancestral houses."
+    },
+    {
+      "verse": 46,
+      "text": "The total number of those counted was 603,550."
+    },
+    {
+      "verse": 47,
+      "text": "However, the Levites were not counted among them by their ancestral tribe,"
+    },
+    {
+      "verse": 48,
+      "text": "for the LORD had spoken to Moses, saying:"
+    },
+    {
+      "verse": 49,
+      "text": "\"You must not count the tribe of Levi or include them in the census with the other Israelites."
+    },
+    {
+      "verse": 50,
+      "text": "Instead, appoint the Levites over the tabernacle of the testimony, over all its furnishings, and over everything belonging to it. They are to carry the tabernacle and all its furnishings, care for it, and camp around it."
+    },
+    {
+      "verse": 51,
+      "text": "Whenever the tabernacle moves, the Levites are to take it down, and whenever it stops, the Levites are to set it up. Any unauthorized person who comes near it must be put to death."
+    },
+    {
+      "verse": 52,
+      "text": "The other Israelites are to pitch their tents by their divisions, each with their own camp and their own banner."
+    },
+    {
+      "verse": 53,
+      "text": "But the Levites are to camp around the tabernacle of the testimony so that wrath will not fall on the Israelite community. The Levites will keep watch over the tabernacle of the testimony.\""
+    },
+    {
+      "verse": 54,
+      "text": "The Israelites did everything just as the LORD had commanded Moses."
+    }
+  ]
+}
