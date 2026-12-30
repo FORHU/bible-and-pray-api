@@ -53,6 +53,7 @@ export const offlineVoicesRights: Record<string, OfflineVoicesRights> = {
   "es-bes": publicDomain,
   // Our own AI translations: off until their release licence is settled.
   "en-draft": { enabled: false, pending: "Our own AI translation; its release licence is not settled yet." },
+  "en-oat": { enabled: false, pending: "Our own AI translation; its release licence is not settled yet." },
   "ko-draft": { enabled: false, pending: "Our own AI translation; its release licence is not settled yet." },
   "ko-oat": { enabled: false, pending: "Our own AI translation; its release licence is not settled yet." },
   "tl-draft": { enabled: false, pending: "Our own AI translation; its release licence is not settled yet." },
