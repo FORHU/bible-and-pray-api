@@ -34,6 +34,8 @@ describe("Bible seed files", () => {
       const refs = plan.chapters.map(item => `${item.book} ${item.chapter}`);
       if (plan.id === "ko-oat") {
         expect(refs).to.include.members(["genesis 1", "genesis 5", "genesis 6", "genesis 10"]);
+      } else if (plan.id === "en-oat") {
+        expect(refs).to.include.members(["genesis 1", "genesis 5"]);
       } else {
         expect(refs).to.include.members(["job 28", "job 41", "romans 8"]);
       }

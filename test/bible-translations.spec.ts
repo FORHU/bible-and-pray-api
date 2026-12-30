@@ -16,11 +16,12 @@ describe("Bible translations", () => {
     const res = await request(appWith()).get("/api/v1/bible/versions").expect(200);
     // Admitted texts with all 66 books, then our own Tagalog translation under Tagalog.
     expect(res.body.map((v: { id: string }) => v.id)).to.deep.equal([
-      "en-asv", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "kor-korean", "ko-oat", "sr-Latn-srp1865", "es-bes", "tl-draft",
+      "en-asv", "en-oat", "arb-kehm", "ny-tccl", "cs-bkr", "ee-oal", "de-tkw", "kor-korean", "ko-oat", "sr-Latn-srp1865", "es-bes", "tl-draft",
     ]);
     expect(res.body[0]).to.include({ language: "English", languageCode: "en", abbreviation: "ASV", textDirection: "ltr" });
-    expect(res.body[1]).to.include({ language: "العربية", languageCode: "ar", abbreviation: "KEHM", textDirection: "rtl" });
-    expect(res.body[5]).to.include({ language: "Deutsch", languageCode: "de" });
+    expect(res.body[1]).to.include({ language: "English", languageCode: "en", abbreviation: "OAT", textDirection: "ltr" });
+    expect(res.body[2]).to.include({ language: "العربية", languageCode: "ar", abbreviation: "KEHM", textDirection: "rtl" });
+    expect(res.body[6]).to.include({ language: "Deutsch", languageCode: "de" });
     expect(res.body[0]).to.not.have.property("books");
   });
 
