@@ -18,7 +18,7 @@ import { BookRow, defineTranslation } from "./define";
 export default defineTranslation(
   {
     id: "en-oat",
-    revision: "5180c89011e4",
+    revision: "8ea3baf5f9af",
     name: "Bible: OAT",
     abbreviation: "OAT",
     language: "English",
