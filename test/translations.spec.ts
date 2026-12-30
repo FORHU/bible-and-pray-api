@@ -18,9 +18,16 @@ describe("Translation files", () => {
       it("says which way its text runs and credits its source", () => {
         expect(["ltr", "rtl"]).to.include(translation.textDirection);
         if (translation.source === "seeded") {
-          // Our own text, plus a credit for the translation its untranslated chapters show.
-          expect(translation.attribution).to.contain("Seeded from prisma/seed/bible");
-          expect(translation.attribution).to.contain(translation.fallback === "kor-korean" ? "seven1m/open-bibles" : "wldeh/bible-api");
+          if (translation.id.endsWith("-oat")) {
+            // Standalone OAT edition: no silent fallback, attributed directly to WLC/source pin.
+            expect(translation.attribution).to.contain("Seeded from prisma/seed/oat");
+            expect(translation.attribution).to.contain("openscriptures/morphhb");
+            expect(translation.fallback).to.equal(undefined);
+          } else {
+            // Our own text, plus a credit for the translation its untranslated chapters show.
+            expect(translation.attribution).to.contain("Seeded from prisma/seed/bible");
+            expect(translation.attribution).to.contain(translation.fallback === "kor-korean" ? "seven1m/open-bibles" : "wldeh/bible-api");
+          }
         } else if (translation.id === "kor-korean") {
           expect(translation.attribution).to.contain("seven1m/open-bibles");
           expect(translation.attribution).to.contain("68b2745a4373");

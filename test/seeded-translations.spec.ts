@@ -216,4 +216,18 @@ describe("Seeded translations", () => {
       expect((error as ScriptureError).status).to.equal(404);
     }
   });
+
+  it("answer 404 for untranslated ko-oat chapters without falling back to KRV", async () => {
+    const { read, koreanRead, fetched } = readerWith([]);
+    try {
+      await read({ version: "ko-oat", book: "genesis", chapter: 11 });
+      expect.fail("expected a 404 for untranslated ko-oat chapter");
+    } catch (error) {
+      expect(error).to.be.instanceOf(ScriptureError);
+      expect((error as ScriptureError).status).to.equal(404);
+      expect((error as ScriptureError).message).to.equal("This chapter is not translated yet.");
+    }
+    expect(koreanRead).to.deep.equal([]);
+    expect(fetched).to.deep.equal([]);
+  });
 });
