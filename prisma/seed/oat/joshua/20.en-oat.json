@@ -1,0 +1,42 @@
+{
+  "book": "joshua",
+  "chapter": 20,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "Then the LORD spoke to Joshua, saying:"
+    },
+    {
+      "verse": 2,
+      "text": "\"Speak to the people of Israel, saying, 'Appoint for yourselves the cities of refuge of which I spoke to you through Moses,"
+    },
+    {
+      "verse": 3,
+      "text": "so that anyone who kills a person unintentionally, without knowledge, may flee there. They shall be your refuge from the avenger of blood."
+    },
+    {
+      "verse": 4,
+      "text": "He shall flee to one of these cities, stand at the entrance of the city gate, and explain his case in the hearing of the elders of that city. Then they shall take him into the city with them and give him a place to live among them."
+    },
+    {
+      "verse": 5,
+      "text": "If the avenger of blood pursues him, they shall not hand the slayer over to him, because he struck his neighbor unintentionally and did not hate him previously."
+    },
+    {
+      "verse": 6,
+      "text": "He shall stay in that city until he stands before the congregation for judgment, and until the death of the high priest who is serving in those days. Then the slayer may return and come to his own city and his own house, to the city from which he fled.'\""
+    },
+    {
+      "verse": 7,
+      "text": "So they set apart Kedesh in Galilee in the hill country of Naphtali, Shechem in the hill country of Ephraim, and Kiriath-arba (that is, Hebron) in the hill country of Judah."
+    },
+    {
+      "verse": 8,
+      "text": "Beyond the Jordan east of Jericho, they designated Bezer in the wilderness on the tableland from the tribe of Reuben, Ramoth in Gilead from the tribe of Gad, and Golan in Bashan from the tribe of Manasseh."
+    },
+    {
+      "verse": 9,
+      "text": "These were the cities designated for all the people of Israel and for the resident alien living among them, so that anyone who killed a person unintentionally might flee there and not die by the hand of the avenger of blood until he stood before the congregation."
+    }
+  ]
+}
