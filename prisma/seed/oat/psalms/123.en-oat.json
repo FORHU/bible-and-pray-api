@@ -1,0 +1,22 @@
+{
+  "book": "psalms",
+  "chapter": 123,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "A song of ascents. I lift up my eyes to you, to you who sit enthroned in the heavens."
+    },
+    {
+      "verse": 2,
+      "text": "As the eyes of servants look to the hand of their masters, as the eyes of a female servant look to the hand of her mistress, so our eyes look to the LORD our God, until he shows us mercy."
+    },
+    {
+      "verse": 3,
+      "text": "Have mercy on us, LORD, have mercy on us, for we have endured much contempt."
+    },
+    {
+      "verse": 4,
+      "text": "Our soul has had more than its fill of the scoffing of the complacent and the contempt of the proud."
+    }
+  ]
+}
