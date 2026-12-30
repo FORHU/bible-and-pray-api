@@ -2,8 +2,8 @@ import { BookRow, defineTranslation } from "./define";
 
 /**
  * Standalone Korean Open AI Translation (`ko-oat`), translated directly from the pinned
- * Westminster Leningrad Codex (WLC) v4.20 Hebrew/Aramaic text (and future pinned Nestle 1904
- * Greek text once approved for NT) and not yet human-approved.
+ * Westminster Leningrad Codex (WLC) v4.20 Hebrew/Aramaic text and the pinned Nestle 1904
+ * Greek text (NT), and not yet human-approved.
  *
  * Its text lives separately under `prisma/seed/oat/<book>/<chapter>.ko-oat.json` (never inside
  * `prisma/seed/bible/`) and is seeded by `yarn translation:seed`. `revision` must match those
