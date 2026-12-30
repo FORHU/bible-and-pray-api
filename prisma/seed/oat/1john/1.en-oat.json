@@ -1,0 +1,46 @@
+{
+  "book": "1john",
+  "chapter": 1,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "What existed from the beginning, what we have heard, what we have seen with our own eyes, what we observed closely and touched with our hands—regarding the Word of life:"
+    },
+    {
+      "verse": 2,
+      "text": "the life was revealed, and we have seen it and testify to it, and we proclaim to you the eternal life that was with the Father and was revealed to us."
+    },
+    {
+      "verse": 3,
+      "text": "What we have seen and heard we also proclaim to you, so that you too may share fellowship with us—and indeed our fellowship is with the Father and with his Son, Jesus Christ."
+    },
+    {
+      "verse": 4,
+      "text": "We are writing these things so that our joy may be completely full."
+    },
+    {
+      "verse": 5,
+      "text": "This is the message we heard from him and now announce to you: God is light, and there is no darkness in him at all."
+    },
+    {
+      "verse": 6,
+      "text": "If we claim to share fellowship with him while walking around in darkness, we are lying and not putting the truth into practice."
+    },
+    {
+      "verse": 7,
+      "text": "Yet if we walk in the light just as he himself is in the light, we share fellowship with one another, and the blood of Jesus his Son cleanses us from every sin."
+    },
+    {
+      "verse": 8,
+      "text": "If we claim that we have no sin, we deceive ourselves, and the truth is not inside us."
+    },
+    {
+      "verse": 9,
+      "text": "If we confess our sins, he is faithful and righteous, so that he forgives our sins and cleanses us from every form of wrongdoing."
+    },
+    {
+      "verse": 10,
+      "text": "If we claim that we have not sinned, we turn him into a liar, and his word has no place in us."
+    }
+  ]
+}
