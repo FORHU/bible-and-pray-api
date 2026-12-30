@@ -1,0 +1,26 @@
+{
+  "book": "psalms",
+  "chapter": 15,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "A psalm of David. LORD, who may dwell in your sacred tent? Who may live on your holy mountain?"
+    },
+    {
+      "verse": 2,
+      "text": "The one who walks blamelessly, does what is right, and speaks truth from the heart;"
+    },
+    {
+      "verse": 3,
+      "text": "who does not slander with the tongue, does no wrong to a neighbor, and casts no reproach on a friend;"
+    },
+    {
+      "verse": 4,
+      "text": "who despises a vile person but honors those who fear the LORD; who keeps an oath even when it hurts and does not change;"
+    },
+    {
+      "verse": 5,
+      "text": "who lends money without interest and does not accept a bribe against the innocent. Whoever does these things will never be shaken."
+    }
+  ]
+}

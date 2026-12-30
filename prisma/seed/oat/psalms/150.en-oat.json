@@ -1,0 +1,30 @@
+{
+  "book": "psalms",
+  "chapter": 150,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "Praise the LORD! Praise God in his sanctuary; praise him in his mighty expanse."
+    },
+    {
+      "verse": 2,
+      "text": "Praise him for his mighty acts; praise him for his surpassing greatness."
+    },
+    {
+      "verse": 3,
+      "text": "Praise him with the blast of the trumpet; praise him with the harp and lyre."
+    },
+    {
+      "verse": 4,
+      "text": "Praise him with tambourine and dancing; praise him with strings and flute."
+    },
+    {
+      "verse": 5,
+      "text": "Praise him with resounding cymbals; praise him with clashing cymbals."
+    },
+    {
+      "verse": 6,
+      "text": "Let everything that has breath praise the LORD. Praise the LORD!"
+    }
+  ]
+}

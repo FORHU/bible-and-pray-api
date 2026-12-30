@@ -1,0 +1,26 @@
+{
+  "book": "psalms",
+  "chapter": 100,
+  "verses": [
+    {
+      "verse": 1,
+      "text": "A psalm for giving thanks. Make a joyful noise to the LORD, all the earth!"
+    },
+    {
+      "verse": 2,
+      "text": "Serve the LORD with gladness! Come into his presence with singing!"
+    },
+    {
+      "verse": 3,
+      "text": "Know that the LORD, he is God! It is he who made us, and we are his; we are his people, and the sheep of his pasture."
+    },
+    {
+      "verse": 4,
+      "text": "Enter his gates with thanksgiving, and his courts with praise! Give thanks to him; bless his name!"
+    },
+    {
+      "verse": 5,
+      "text": "For the LORD is good; his steadfast love endures forever, and his faithfulness to all generations."
+    }
+  ]
+}
